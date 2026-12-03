@@ -11,10 +11,31 @@
 
 "use strict";
 
+// The world is much bigger than the canvas
+const worldWidth = 2400;
+const worldHeight = 1800;
+
+// Where the camera is looking (the top left corner of the screen in the world)
+let cameraX = 0;
+let cameraY = 0;
+
+// The river runs down the right side of the map, top to bottom
+const river = {
+    x: 1880,
+    width: 200
+};
+
+// The mountain runs along the top of the map, with the cave in the middle
+const mountainHeight = 240;
+const cave = {
+    x: 1200,
+    y: 200
+};
+
 // The player
 const bear = {
-    x: 400,
-    y: 300,
+    x: 1200,
+    y: 1500,
     // 1 is facing right, -1 is facing left
     facing: 1,
     // Goes up while walking, used to swing the legs
@@ -23,21 +44,44 @@ const bear = {
     fur: "#6b4630"
 };
 
+// Lighter and darker patches on the ground, so you can tell you're moving
+let patches = [];
+
 /**
- * Creates the canvas
+ * Creates the canvas and scatters the ground patches around the world
  */
 function setup() {
     createCanvas(800, 500);
+
+    for (let i = 0; i < 200; i++) {
+        const patch = {
+            x: random(0, worldWidth),
+            y: random(mountainHeight, worldHeight),
+            size: random(80, 220),
+            colour: random(["#8d7c3b", "#a3914a"])
+        };
+        patches.push(patch);
+    }
 }
 
 /**
- * Moves the bear, then draws the ground and the bear
+ * Moves the bear and the camera, then draws the world from the camera's point of view
  */
 function draw() {
     moveBear();
+    moveCamera();
 
     background("#97853f");
+
+    // Everything in here is drawn in world positions, and translate()
+    // slides the whole world so the camera's spot is at the top left
+    push();
+    translate(-cameraX, -cameraY);
+    drawGround();
+    drawRiver();
+    drawMountain();
     drawBear(bear.x, bear.y, 1, bear.facing, bear.walk, bear.fur, { breathing: !bear.moving });
+    pop();
 }
 
 /**
@@ -45,7 +89,11 @@ function draw() {
  * (p5 2 wants letters like "a" in keyIsDown, not numbers like 65)
  */
 function moveBear() {
-    const speed = 3.6;
+    let speed = 3.6;
+    // Water slows you down
+    if (inRiver(bear.x)) {
+        speed = 2.2;
+    }
 
     bear.moving = false;
     if (keyIsDown("a") || keyIsDown(LEFT_ARROW)) {
@@ -69,6 +117,86 @@ function moveBear() {
     if (bear.moving) {
         bear.walk += 0.22;
     }
+
+    // Stay inside the world, and out of the mountain
+    bear.x = constrain(bear.x, 30, worldWidth - 30);
+    bear.y = constrain(bear.y, mountainHeight + 50, worldHeight - 20);
+}
+
+/**
+ * Keeps the bear in the middle of the screen, but stops at the
+ * edges of the world so you never see past them
+ */
+function moveCamera() {
+    cameraX = constrain(bear.x - width / 2, 0, worldWidth - width);
+    cameraY = constrain(bear.y - height / 2, 0, worldHeight - height);
+}
+
+/**
+ * Returns true if the x position passed in is in the river
+ */
+function inRiver(x) {
+    return x > river.x && x < river.x + river.width;
+}
+
+/**
+ * Draws the patches on the ground
+ */
+function drawGround() {
+    push();
+    noStroke();
+    for (let i = 0; i < patches.length; i++) {
+        fill(patches[i].colour);
+        ellipse(patches[i].x, patches[i].y, patches[i].size, patches[i].size * 0.55);
+    }
+    pop();
+}
+
+/**
+ * Draws the river with lines flowing down it
+ */
+function drawRiver() {
+    push();
+    noStroke();
+    // Sandy banks
+    fill("#b49c6c");
+    rect(river.x - 12, 0, river.width + 24, worldHeight);
+    // Water
+    fill("#3e7c99");
+    rect(river.x, 0, river.width, worldHeight);
+
+    // Flowing lines. Only the ones near the camera get drawn, the
+    // rest would be off screen anyway
+    stroke(255, 255, 255, 80);
+    strokeWeight(3);
+    for (let y = floor(cameraY / 70) * 70 - 70; y < cameraY + height + 70; y += 70) {
+        for (let lane = 0; lane < 3; lane++) {
+            const x = river.x + 40 + lane * 60;
+            const flowY = y + (frameCount * 1.5 + lane * 25) % 70;
+            line(x, flowY, x, flowY + 16);
+        }
+    }
+    pop();
+}
+
+/**
+ * Draws the mountain along the top of the map with the cave in it
+ */
+function drawMountain() {
+    push();
+    noStroke();
+    fill("#57504a");
+    rect(0, 0, worldWidth, mountainHeight);
+    // A bumpy bottom edge made of circles
+    for (let x = 0; x <= worldWidth; x += 60) {
+        circle(x, mountainHeight, 70 + (x % 7) * 6);
+    }
+    // The cave: a dark arch with a rocky rim
+    fill("#3d3732");
+    arc(cave.x, cave.y + 70, 300, 320, PI, TWO_PI);
+    fill("#120e0b");
+    arc(cave.x, cave.y + 70, 230, 260, PI, TWO_PI);
+    pop();
 }
 
 /**
