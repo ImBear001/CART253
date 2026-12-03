@@ -8,6 +8,7 @@
  *
  * Controls: WASD or the arrow keys to move.
  */
+
 "use strict";
 
 // The player
@@ -18,6 +19,7 @@ const bear = {
     facing: 1,
     // Goes up while walking, used to swing the legs
     walk: 0,
+    moving: false,
     fur: "#6b4630"
 };
 
@@ -29,11 +31,44 @@ function setup() {
 }
 
 /**
- * Draws the ground and the bear
+ * Moves the bear, then draws the ground and the bear
  */
 function draw() {
+    moveBear();
+
     background("#97853f");
-    drawBear(bear.x, bear.y, 1, bear.facing, bear.walk, bear.fur, {});
+    drawBear(bear.x, bear.y, 1, bear.facing, bear.walk, bear.fur, { breathing: !bear.moving });
+}
+
+/**
+ * Moves the bear with WASD or the arrow keys
+ * (p5 2 wants letters like "a" in keyIsDown, not numbers like 65)
+ */
+function moveBear() {
+    const speed = 3.6;
+
+    bear.moving = false;
+    if (keyIsDown("a") || keyIsDown(LEFT_ARROW)) {
+        bear.x -= speed;
+        bear.facing = -1;
+        bear.moving = true;
+    }
+    if (keyIsDown("d") || keyIsDown(RIGHT_ARROW)) {
+        bear.x += speed;
+        bear.facing = 1;
+        bear.moving = true;
+    }
+    if (keyIsDown("w") || keyIsDown(UP_ARROW)) {
+        bear.y -= speed;
+        bear.moving = true;
+    }
+    if (keyIsDown("s") || keyIsDown(DOWN_ARROW)) {
+        bear.y += speed;
+        bear.moving = true;
+    }
+    if (bear.moving) {
+        bear.walk += 0.22;
+    }
 }
 
 /**
