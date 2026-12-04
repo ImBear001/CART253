@@ -11,6 +11,9 @@
  * refuse to eat (Picky Bear). And every so often a golden berry grows
  * (Lucky Catch, 1 in 30).
  *
+ * Every berry plays the next note of the pentatonic scale from Bear
+ * Choir, so eating sounds like a little song.
+ *
  * Controls: WASD or the arrow keys to move.
  */
 
@@ -64,6 +67,21 @@ let berriesEaten = 0;
 // Words that float up and fade away ("ew", "GOLDEN BERRY!" and so on)
 let floatingTexts = [];
 
+// SOUND (same oscillator idea as Bear Choir)
+// The pentatonic scale from Bear Choir: no clashing notes, so it always sounds nice
+const notes = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
+// Which note the next berry will play
+let noteIndex = 0;
+// The voice that sings the berry notes
+let berryVoice = undefined;
+// A low voice for grumbling
+let grumbleVoice = undefined;
+// Notes waiting to be played one after the other (for the golden berry jingle)
+let noteQueue = [];
+// Counts down while a note is playing, then the note fades out
+let berryNoteTimer = 0;
+let grumbleTimer = 0;
+
 /**
  * Creates the canvas and scatters the ground patches around the world
  */
@@ -81,6 +99,23 @@ function setup() {
     }
 
     setUpForest();
+    setUpSound();
+}
+
+/**
+ * Makes the oscillators. They start silent (amp 0) and only get loud
+ * when a note plays. The browser won't actually play sound until you
+ * press a key or click, so userStartAudio() gets called in keyPressed().
+ */
+function setUpSound() {
+    berryVoice = new p5.Oscillator("triangle");
+    berryVoice.amp(0);
+    berryVoice.start();
+
+    grumbleVoice = new p5.Oscillator("sine");
+    grumbleVoice.freq(110);
+    grumbleVoice.amp(0);
+    grumbleVoice.start();
 }
 
 /**
@@ -199,6 +234,7 @@ function draw() {
         growBerries(bushes[i]);
     }
     updateFloatingTexts();
+    updateSound();
 
     background("#97853f");
 
@@ -295,6 +331,7 @@ function eatBerries() {
 
         if (close && bush.blue) {
             if (bush.complainTimer === 0) {
+                grumble();
                 addText(random(["ew. not those.", "blue? no.", "I'm not THAT hungry."]), bear.x, bear.y - 100, "#cfd8ff");
                 bush.complainTimer = 180;
             }
@@ -305,12 +342,74 @@ function eatBerries() {
             if (berry.golden) {
                 feed(15);
                 addText("GOLDEN BERRY!", bear.x, bear.y - 110, "#ffd23f");
+                // A happy jingle going up the scale
+                noteQueue = [523.25, 587.33, 659.25, 783.99, 1046.5];
             }
             else {
                 feed(2);
+                playBerryNote(notes[noteIndex]);
+                // Next berry plays the next note, and wraps back to the start
+                noteIndex = (noteIndex + 1) % notes.length;
             }
         }
     }
+}
+
+/**
+ * Plays a note on the berry voice: quickly turn it up, then
+ * updateSound() turns it back down when the timer runs out
+ */
+function playBerryNote(frequency) {
+    berryVoice.freq(frequency);
+    berryVoice.amp(0.25, 0.02);
+    berryNoteTimer = 6;
+}
+
+/**
+ * A low "hmph" for when he doesn't like something
+ */
+function grumble() {
+    grumbleVoice.amp(0.35, 0.05);
+    grumbleTimer = 14;
+}
+
+/**
+ * Fades notes out when their timers run out, and plays the next
+ * note in the queue if there is one
+ */
+function updateSound() {
+    if (berryNoteTimer > 0) {
+        berryNoteTimer -= 1;
+        if (berryNoteTimer === 0) {
+            berryVoice.amp(0, 0.15);
+        }
+    }
+    // Next note in the jingle (only once the last one is done)
+    else if (noteQueue.length > 0) {
+        playBerryNote(noteQueue.shift());
+    }
+
+    if (grumbleTimer > 0) {
+        grumbleTimer -= 1;
+        if (grumbleTimer === 0) {
+            grumbleVoice.amp(0, 0.2);
+        }
+    }
+}
+
+/**
+ * Browsers only allow sound after you've pressed something,
+ * so the first key press turns the sound on
+ */
+function keyPressed() {
+    userStartAudio();
+}
+
+/**
+ * So does clicking
+ */
+function mousePressed() {
+    userStartAudio();
 }
 
 /**
