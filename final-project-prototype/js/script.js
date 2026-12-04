@@ -32,7 +32,9 @@
  * in his sleep. And at the dark edges of the forest, something is
  * watching you.
  *
- * Controls: WASD or the arrow keys to move, SPACE to swipe.
+ * And if you switch tabs and leave him alone, he notices.
+ *
+ * Controls: WASD or the arrow keys to move, SPACE to swipe, R to roar.
  */
 
 "use strict";
@@ -45,8 +47,12 @@ const worldHeight = 1800;
 let cameraX = 0;
 let cameraY = 0;
 
-// What part of the game we're in: "play" or "dead"
-let state = "play";
+// What part of the game we're in: "title", "play" or "dead"
+let state = "title";
+
+// For noticing when you switch tabs: when you left, and how many times
+let leftAt = 0;
+let timesLeft = 0;
 
 // The screen shakes when something big happens, then calms down
 let shakeAmount = 0;
@@ -85,7 +91,9 @@ const bear = {
     // Counts down while a swipe is happening
     swipeTimer: 0,
     // Counts down after getting hurt, so you can't get hit twice in a row
-    hurtTimer: 0
+    hurtTimer: 0,
+    // Counts down until you can roar again
+    roarTimer: 0
 };
 
 // Lighter and darker patches on the ground, so you can tell you're moving
@@ -156,6 +164,9 @@ let hitTimer = 0;
 let buzzVoice = undefined;
 // The Old Bear's snoring
 let snoreVoice = undefined;
+// Your roar
+let roarVoice = undefined;
+let roarSoundTimer = 0;
 
 /**
  * Creates the canvas and scatters the ground patches around the world
@@ -175,6 +186,38 @@ function setup() {
 
     setUpForest();
     setUpSound();
+
+    // Switching tabs isn't a p5 thing, it's a normal browser event
+    document.addEventListener("visibilitychange", tabChanged);
+
+    // Start the camera on the bear so the title screen shows the forest
+    moveCamera();
+}
+
+/**
+ * Runs when you switch away from the tab or come back to it.
+ * When you come back, the bear tells you how long you were gone,
+ * and gets more dramatic every time.
+ */
+function tabChanged() {
+    if (document.hidden) {
+        leftAt = millis();
+        return;
+    }
+    const seconds = round((millis() - leftAt) / 1000);
+    if (state !== "play" || seconds < 1) {
+        return;
+    }
+    timesLeft += 1;
+    let message = "You left me for " + seconds + " seconds.";
+    if (timesLeft === 2) {
+        message = "Again? " + seconds + " seconds.";
+    }
+    else if (timesLeft >= 3) {
+        message = seconds + " seconds. I counted. That's " + timesLeft + " times now.";
+    }
+    addText(message, bear.x, bear.y - 120, "#ffffff");
+    grumble();
 }
 
 /**
@@ -205,6 +248,10 @@ function setUpSound() {
     snoreVoice.freq(70);
     snoreVoice.amp(0);
     snoreVoice.start();
+
+    roarVoice = new p5.Oscillator("sawtooth");
+    roarVoice.amp(0);
+    roarVoice.start();
 }
 
 /**
@@ -422,7 +469,12 @@ function draw() {
     shakeAmount *= 0.88;
 
     drawWorld();
-    drawHud();
+    if (state === "title") {
+        drawTitle();
+    }
+    else {
+        drawHud();
+    }
     if (state === "dead") {
         drawDead();
     }
@@ -514,6 +566,7 @@ function moveBear() {
     }
 
     bear.swipeTimer = max(bear.swipeTimer - 1, 0);
+    bear.roarTimer = max(bear.roarTimer - 1, 0);
     bear.hurtTimer = max(bear.hurtTimer - 1, 0);
     // Slowly heal over time
     bear.health = min(bear.health + 0.02, bear.maxHealth);
@@ -792,6 +845,38 @@ function updateSalmon() {
 }
 
 /**
+ * Roaring shoves nearby rivals back and scares the bees off.
+ * You have to wait a few seconds before you can do it again.
+ */
+function roar() {
+    if (bear.roarTimer > 0) {
+        return;
+    }
+    bear.roarTimer = 240;
+    shakeAmount = 15;
+    addText("ROAR", bear.x, bear.y - 110, "#fff3c4");
+
+    // A low growl that slides down
+    roarVoice.freq(120);
+    roarVoice.freq(55, 0.6);
+    roarVoice.amp(0.25, 0.05);
+    roarSoundTimer = 40;
+
+    for (let i = 0; i < rivals.length; i++) {
+        const rival = rivals[i];
+        if (rival.state !== "beaten" && dist(bear.x, bear.y, rival.x, rival.y) < 250) {
+            knockBack(rival, bear.x, bear.y, 80);
+            rival.state = "rest";
+            rival.timer = 60;
+        }
+    }
+    if (bees.active && dist(bear.x, bear.y, bees.x, bees.y) < 250) {
+        bees.active = false;
+        addText("bzz...!", bees.x, bees.y - 30, "#ffd23f");
+    }
+}
+
+/**
  * Returns true if the thing passed in is close enough to the bear
  * and on the side he's facing
  */
@@ -1061,6 +1146,13 @@ function updateSound() {
         buzzVoice.amp(0, 0.3);
     }
 
+    if (roarSoundTimer > 0) {
+        roarSoundTimer -= 1;
+        if (roarSoundTimer === 0) {
+            roarVoice.amp(0, 0.3);
+        }
+    }
+
     if (hitTimer > 0) {
         hitTimer -= 1;
         if (hitTimer === 0) {
@@ -1083,8 +1175,14 @@ function updateSound() {
 function keyPressed() {
     userStartAudio();
 
-    if (state === "play" && key === " ") {
+    if (state === "title") {
+        state = "play";
+    }
+    else if (state === "play" && key === " ") {
         swipe();
+    }
+    else if (state === "play" && (key === "r" || key === "R")) {
+        roar();
     }
     else if (state === "dead" && (key === "r" || key === "R")) {
         getBackUp();
@@ -1099,6 +1197,9 @@ function keyPressed() {
  */
 function mousePressed() {
     userStartAudio();
+    if (state === "title") {
+        state = "play";
+    }
 }
 
 /**
@@ -1246,7 +1347,10 @@ function drawForest() {
         }
         things.push({ y: cubY, type: "cub", thing: cubs[i] });
     }
-    things.push({ y: bear.y, type: "bear", thing: bear });
+    // No bear on the title screen, just the forest
+    if (state !== "title") {
+        things.push({ y: bear.y, type: "bear", thing: bear });
+    }
 
     things.sort(function (a, b) {
         return a.y - b.y;
@@ -1550,6 +1654,32 @@ function drawSwipe() {
 }
 
 /**
+ * The title screen, over the forest
+ */
+function drawTitle() {
+    push();
+    noStroke();
+    fill(15, 10, 5, 140);
+    rect(0, 0, width, height);
+    textAlign(CENTER, CENTER);
+    fill(240, 180, 60);
+    textSize(17);
+    text("a bear's last autumn", width / 2, height / 2 - 80);
+    fill(243, 230, 211);
+    textStyle(BOLD);
+    textSize(66);
+    text("Before Winter", width / 2, height / 2 - 30);
+    textStyle(NORMAL);
+    fill(205, 190, 168);
+    textSize(18);
+    text("Get fat. Find your cubs. Don't poke the bees.", width / 2, height / 2 + 25);
+    // Pulses in and out
+    fill(243, 230, 211, 150 + sin(frameCount * 0.08) * 100);
+    text("click, then press any key", width / 2, height / 2 + 85);
+    pop();
+}
+
+/**
  * The screen you see when you run out of health
  */
 function drawDead() {
@@ -1610,6 +1740,12 @@ function drawHud() {
     textSize(15);
     textAlign(CENTER, CENTER);
     text("Cubs: " + cubsFound + "/3", width - 74, height - 33);
+
+    // Controls in the top corner
+    fill(243, 230, 211, 150);
+    textSize(13);
+    textAlign(RIGHT, TOP);
+    text("WASD move  ·  SPACE swipe  ·  R roar", width - 14, 14);
     pop();
 }
 
