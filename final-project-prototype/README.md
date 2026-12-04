@@ -1,23 +1,23 @@
-# TITLE OF PROJECT
+# Before Winter (prototype)
+Tyler Myrans
 
-AUTHOR NAME
-
-[View this project online](URL_FOR_THE_RUNNING_PROJECT)
+[View this project online](https://imbear001.github.io/CART253/final-project-prototype/)
 
 ## Description
 
-This description should help the reader understand what the program is, anything they should know to be able to experience it (controls, special features, etc.), and what the desired user experience is. For example:
+You're a bear with one autumn to get fat enough to make it through the winter. The forest is much bigger than the screen and the camera follows you around.
+
+Eat berries to get fatter (and bigger). Swipe trees with beehives for honey, then run for the river before the bees get you. Fight the rival bears, catch salmon out of the air, and find your three lost cubs, who follow you in a line once you find them. Up at the cave, a huge old bear is asleep, and he isn't moving out.
+
+This is the prototype. The finished version adds winter, the fight for the cave, and the ending.
+
+**Controls**
+- WASD or the arrow keys to move
+- SPACE to swipe
+- R to roar
+
+Click the game first so it can hear the keyboard and play sound.
 
 ## Attribution
 
-This bit should attribute any code, assets or other elements used taken from other sources. For example:
-
-> - This project uses [p5.js](https://p5js.org).
-> - The clown image is a capture of the clown from the Apple emoji character set.
-> - The barking sound effect is "single dog bark 1" by crazymonke9 from freesound.org: https://freesound.org/people/crazymonke9/sounds/418107/
-
-## License
-
-This bit could include the license you want to apply to your work. For example:
-
-> This project is licensed under a Creative Commons Attribution ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.en)) license with the exception of libraries and other components with their own licenses.
+Made with [p5.js](https://p5js.org/) and p5.sound, starting from the CART 253 template by Pippin Barr.
