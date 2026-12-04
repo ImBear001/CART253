@@ -14,7 +14,12 @@
  * Every berry plays the next note of the pentatonic scale from Bear
  * Choir, so eating sounds like a little song.
  *
- * Controls: WASD or the arrow keys to move.
+ * Rival bears guard their own patches of the forest. Get too close and
+ * they chase you, flash red, and lunge. Swipe them until they back off.
+ * Hits freeze the game for a split second and shake the screen so
+ * they feel heavy.
+ *
+ * Controls: WASD or the arrow keys to move, SPACE to swipe.
  */
 
 "use strict";
@@ -26,6 +31,15 @@ const worldHeight = 1800;
 // Where the camera is looking (the top left corner of the screen in the world)
 let cameraX = 0;
 let cameraY = 0;
+
+// What part of the game we're in: "play" or "dead"
+let state = "play";
+
+// The screen shakes when something big happens, then calms down
+let shakeAmount = 0;
+
+// When a hit lands the whole game freezes for a few frames so it feels heavy
+let freezeFrames = 0;
 
 // The river runs down the right side of the map, top to bottom
 const river = {
@@ -51,7 +65,14 @@ const bear = {
     moving: false,
     fur: "#6b4630",
     // 0 to 100. The fatter you are, the bigger you get
-    fat: 20
+    fat: 20,
+    // Health goes up as you get fatter
+    health: 100,
+    maxHealth: 100,
+    // Counts down while a swipe is happening
+    swipeTimer: 0,
+    // Counts down after getting hurt, so you can't get hit twice in a row
+    hurtTimer: 0
 };
 
 // Lighter and darker patches on the ground, so you can tell you're moving
@@ -60,6 +81,7 @@ let patches = [];
 // The things in the forest
 let trees = [];
 let bushes = [];
+let rivals = [];
 
 // How many berries you've eaten so far
 let berriesEaten = 0;
@@ -81,6 +103,9 @@ let noteQueue = [];
 // Counts down while a note is playing, then the note fades out
 let berryNoteTimer = 0;
 let grumbleTimer = 0;
+// A deep thump for hits
+let hitVoice = undefined;
+let hitTimer = 0;
 
 /**
  * Creates the canvas and scatters the ground patches around the world
@@ -116,6 +141,10 @@ function setUpSound() {
     grumbleVoice.freq(110);
     grumbleVoice.amp(0);
     grumbleVoice.start();
+
+    hitVoice = new p5.Oscillator("sine");
+    hitVoice.amp(0);
+    hitVoice.start();
 }
 
 /**
@@ -148,6 +177,11 @@ function setUpForest() {
     const secondBush = createBush(1330, 1560);
     secondBush.blue = false;
     bushes.push(secondBush);
+
+    // Rival bears, each guarding their own patch
+    rivals.push(createRival(900, 1250));
+    rivals.push(createRival(1600, 700));
+    rivals.push(createRival(450, 900));
 }
 
 /**
@@ -211,6 +245,33 @@ function createBush(x, y) {
 }
 
 /**
+ * Returns a new rival bear guarding the spot passed in
+ */
+function createRival(x, y) {
+    const rival = {
+        x: x,
+        y: y,
+        // Where his patch is, he wanders around it
+        homeX: x,
+        homeY: y,
+        health: 60,
+        // "wander", "chase", "windup", "lunge", "rest" or "beaten"
+        state: "wander",
+        // Counts down, used differently in each state
+        timer: 0,
+        // Where he's walking to (or lunging at)
+        targetX: x,
+        targetY: y,
+        facing: 1,
+        walk: 0,
+        hurtTimer: 0,
+        // Goes from 1 to 0 when he runs off
+        fade: 1
+    };
+    return rival;
+}
+
+/**
  * Returns a berry at a random spot on a bush.
  * Lucky Catch: 1 in 30 berries is golden.
  */
@@ -227,29 +288,58 @@ function createBerry() {
  * Moves the bear and the camera, then draws the world from the camera's point of view
  */
 function draw() {
+    // If a hit just landed, skip updating for a few frames (but keep drawing)
+    if (freezeFrames > 0) {
+        freezeFrames -= 1;
+    }
+    else if (state === "play") {
+        updateGame();
+    }
+    updateSound();
+    // Shakes calm down over time
+    shakeAmount *= 0.88;
+
+    drawWorld();
+    drawHud();
+    if (state === "dead") {
+        drawDead();
+    }
+}
+
+/**
+ * Updates everything in the forest for one frame
+ */
+function updateGame() {
     moveBear();
     moveCamera();
     eatBerries();
     for (let i = 0; i < bushes.length; i++) {
         growBerries(bushes[i]);
     }
+    for (let i = 0; i < rivals.length; i++) {
+        updateRival(rivals[i]);
+    }
     updateFloatingTexts();
-    updateSound();
+}
 
+/**
+ * Draws the whole forest from the camera's point of view
+ */
+function drawWorld() {
     background("#97853f");
 
     // Everything in here is drawn in world positions, and translate()
-    // slides the whole world so the camera's spot is at the top left
+    // slides the whole world so the camera's spot is at the top left.
+    // The random bit is the screen shake.
     push();
-    translate(-cameraX, -cameraY);
+    translate(-cameraX + random(-shakeAmount, shakeAmount), -cameraY + random(-shakeAmount, shakeAmount));
     drawGround();
     drawRiver();
     drawMountain();
     drawForest();
+    drawSwipe();
     drawFloatingTexts();
     pop();
-
-    drawHud();
 }
 
 /**
@@ -262,6 +352,10 @@ function moveBear() {
     // Water slows you down
     if (inRiver(bear.x)) {
         speed = speed * 0.6;
+    }
+    // So does swiping
+    if (bear.swipeTimer > 0) {
+        speed = speed * 0.4;
     }
 
     bear.moving = false;
@@ -286,6 +380,11 @@ function moveBear() {
     if (bear.moving) {
         bear.walk += 0.22;
     }
+
+    bear.swipeTimer = max(bear.swipeTimer - 1, 0);
+    bear.hurtTimer = max(bear.hurtTimer - 1, 0);
+    // Slowly heal over time
+    bear.health = min(bear.health + 0.02, bear.maxHealth);
 
     // Bump into tree trunks instead of walking through them
     for (let i = 0; i < trees.length; i++) {
@@ -317,6 +416,208 @@ function pushAway(thing, x, y, radius) {
         thing.x = x + (thing.x - x) / d * radius;
         thing.y = y + (thing.y - y) / d * radius;
     }
+}
+
+/**
+ * Swipes in front of the bear and hurts any rival that's close enough
+ */
+function swipe() {
+    // Can't swipe again until the last swipe is done
+    if (bear.swipeTimer > 0) {
+        return;
+    }
+    bear.swipeTimer = 18;
+
+    // Fatter bears hit harder and reach further
+    const damage = 10 + bear.fat * 0.15;
+    const reach = 90 + bear.fat * 0.3;
+
+    for (let i = 0; i < rivals.length; i++) {
+        const rival = rivals[i];
+        if (rival.state !== "beaten" && inSwipe(rival, reach)) {
+            rival.health -= damage;
+            rival.hurtTimer = 10;
+            // Getting hit interrupts whatever he was doing
+            rival.state = "rest";
+            rival.timer = 25;
+            knockBack(rival, bear.x, bear.y, 40);
+            landHit(rival.x, rival.y, damage);
+        }
+    }
+}
+
+/**
+ * Returns true if the thing passed in is close enough to the bear
+ * and on the side he's facing
+ */
+function inSwipe(thing, reach) {
+    const d = dist(bear.x, bear.y, thing.x, thing.y);
+    // (thing.x - bear.x) is positive if it's to the right. Times facing,
+    // it's positive if it's in front of him, whichever way he faces
+    const inFront = (thing.x - bear.x) * bear.facing > -20;
+    return d < reach && inFront;
+}
+
+/**
+ * Freezes the game for a moment, shakes the screen, thumps,
+ * and shows the damage number
+ */
+function landHit(x, y, damage) {
+    freezeFrames = 4;
+    shakeAmount = max(shakeAmount, 7);
+    playHit(90);
+    addText(round(damage), x, y - 80, "#fff1c9");
+}
+
+/**
+ * Pushes the thing passed in away from a point
+ */
+function knockBack(thing, fromX, fromY, amount) {
+    const d = dist(thing.x, thing.y, fromX, fromY);
+    if (d > 0) {
+        thing.x += (thing.x - fromX) / d * amount;
+        thing.y += (thing.y - fromY) / d * amount;
+    }
+}
+
+/**
+ * Hurts the player, unless they were just hurt
+ */
+function hurtBear(damage, fromX, fromY) {
+    if (bear.hurtTimer > 0) {
+        return;
+    }
+    bear.health -= damage;
+    bear.hurtTimer = 45;
+    knockBack(bear, fromX, fromY, 50);
+    freezeFrames = 6;
+    shakeAmount = 12;
+    playHit(60);
+    addText("-" + damage, bear.x, bear.y - 100, "#ff7a66");
+
+    if (bear.health <= 0) {
+        bear.health = 0;
+        state = "dead";
+    }
+}
+
+/**
+ * Runs one frame of a rival bear. Rivals wander around their patch,
+ * chase you if you get close, wind up (they flash red) and then lunge.
+ */
+function updateRival(rival) {
+    rival.hurtTimer = max(rival.hurtTimer - 1, 0);
+    rival.timer -= 1;
+    const d = dist(rival.x, rival.y, bear.x, bear.y);
+
+    if (rival.state === "beaten") {
+        // Runs away and fades out
+        rival.x += rival.facing * 2;
+        rival.walk += 0.3;
+        rival.fade = max(rival.fade - 0.01, 0);
+        return;
+    }
+
+    if (rival.state === "wander") {
+        // Every so often, pick a new spot near home to walk to
+        if (rival.timer <= 0) {
+            rival.targetX = rival.homeX + random(-200, 200);
+            rival.targetY = rival.homeY + random(-150, 150);
+            rival.timer = random(90, 180);
+        }
+        walkTowards(rival, rival.targetX, rival.targetY, 0.8);
+        if (d < 280) {
+            rival.state = "chase";
+            addText("!", rival.x, rival.y - 90, "#ffd166");
+        }
+    }
+    else if (rival.state === "chase") {
+        walkTowards(rival, bear.x, bear.y, 2.2);
+        if (d < 100) {
+            // Close enough: wind up, and remember where you were
+            rival.state = "windup";
+            rival.timer = 35;
+            rival.targetX = bear.x;
+            rival.targetY = bear.y;
+        }
+        // Gives up if you run far enough
+        if (d > 600) {
+            rival.state = "wander";
+        }
+    }
+    else if (rival.state === "windup") {
+        if (rival.timer <= 0) {
+            rival.state = "lunge";
+            rival.timer = 12;
+        }
+    }
+    else if (rival.state === "lunge") {
+        // Lunges at where you WERE, so you can dodge by moving
+        walkTowards(rival, rival.targetX, rival.targetY, 7);
+        if (d < 75) {
+            hurtBear(12, rival.x, rival.y);
+        }
+        if (rival.timer <= 0) {
+            rival.state = "rest";
+            rival.timer = 50;
+        }
+    }
+    else if (rival.state === "rest") {
+        if (rival.timer <= 0) {
+            rival.state = "chase";
+        }
+    }
+
+    for (let i = 0; i < trees.length; i++) {
+        pushAway(rival, trees[i].x, trees[i].y, 30);
+    }
+
+    if (rival.health <= 0) {
+        rival.state = "beaten";
+        // Run away from the bear
+        if (rival.x > bear.x) {
+            rival.facing = 1;
+        }
+        else {
+            rival.facing = -1;
+        }
+        feed(6);
+        shakeAmount = 10;
+        addText("it backs off", rival.x, rival.y - 100, "#ffffff");
+    }
+}
+
+/**
+ * Moves the thing passed in towards a point at the speed passed in.
+ * Dividing by the distance makes the step the same size in every
+ * direction, then multiplying by speed sets how big it is.
+ */
+function walkTowards(thing, x, y, speed) {
+    const dx = x - thing.x;
+    const dy = y - thing.y;
+    const d = dist(0, 0, dx, dy);
+    if (d > speed) {
+        thing.x += dx / d * speed;
+        thing.y += dy / d * speed;
+        thing.walk += speed * 0.08;
+        if (dx > 0) {
+            thing.facing = 1;
+        }
+        else {
+            thing.facing = -1;
+        }
+    }
+}
+
+/**
+ * After dying you get back up where you started, full health
+ */
+function getBackUp() {
+    bear.health = bear.maxHealth;
+    bear.hurtTimer = 90;
+    bear.x = 1200;
+    bear.y = 1500;
+    state = "play";
 }
 
 /**
@@ -366,6 +667,15 @@ function playBerryNote(frequency) {
 }
 
 /**
+ * A short deep thump, for hits. Lower numbers are deeper.
+ */
+function playHit(frequency) {
+    hitVoice.freq(frequency);
+    hitVoice.amp(0.6, 0.01);
+    hitTimer = 5;
+}
+
+/**
  * A low "hmph" for when he doesn't like something
  */
 function grumble() {
@@ -389,6 +699,13 @@ function updateSound() {
         playBerryNote(noteQueue.shift());
     }
 
+    if (hitTimer > 0) {
+        hitTimer -= 1;
+        if (hitTimer === 0) {
+            hitVoice.amp(0, 0.1);
+        }
+    }
+
     if (grumbleTimer > 0) {
         grumbleTimer -= 1;
         if (grumbleTimer === 0) {
@@ -403,6 +720,16 @@ function updateSound() {
  */
 function keyPressed() {
     userStartAudio();
+
+    if (state === "play" && key === " ") {
+        swipe();
+    }
+    else if (state === "dead" && (key === "r" || key === "R")) {
+        getBackUp();
+    }
+
+    // Stops space and the arrow keys from scrolling the page
+    return false;
 }
 
 /**
@@ -426,10 +753,13 @@ function growBerries(bush) {
 }
 
 /**
- * Makes the bear fatter, up to 100
+ * Makes the bear fatter, up to 100. More fat means more max health,
+ * and eating heals you a bit too.
  */
 function feed(amount) {
     bear.fat = min(bear.fat + amount, 100);
+    bear.maxHealth = 80 + bear.fat;
+    bear.health = min(bear.health + amount * 2, bear.maxHealth);
 }
 
 /**
@@ -539,6 +869,9 @@ function drawForest() {
     for (let i = 0; i < bushes.length; i++) {
         things.push({ y: bushes[i].y, type: "bush", thing: bushes[i] });
     }
+    for (let i = 0; i < rivals.length; i++) {
+        things.push({ y: rivals[i].y, type: "rival", thing: rivals[i] });
+    }
     things.push({ y: bear.y, type: "bear", thing: bear });
 
     things.sort(function (a, b) {
@@ -555,9 +888,11 @@ function drawForest() {
             else if (item.type === "bush") {
                 drawBush(item.thing);
             }
+            else if (item.type === "rival") {
+                drawRival(item.thing);
+            }
             else if (item.type === "bear") {
-                const size = 1 + bear.fat / 100 * 0.4;
-                drawBear(bear.x, bear.y, size, bear.facing, bear.walk, bear.fur, { breathing: !bear.moving });
+                drawPlayer();
             }
         }
     }
@@ -636,6 +971,83 @@ function drawBush(bush) {
 }
 
 /**
+ * Draws the player. He flickers for a bit after getting hurt.
+ */
+function drawPlayer() {
+    if (bear.hurtTimer > 0 && frameCount % 8 < 4) {
+        return;
+    }
+    const size = 1 + bear.fat / 100 * 0.4;
+    drawBear(bear.x, bear.y, size, bear.facing, bear.walk, bear.fur, { breathing: !bear.moving });
+}
+
+/**
+ * Draws a rival: flashes white when hit, red while winding up,
+ * and shows a health bar once he's hurt
+ */
+function drawRival(rival) {
+    let flash = undefined;
+    if (rival.hurtTimer > 0) {
+        flash = color(255, 255, 255, 170);
+    }
+    else if (rival.state === "windup") {
+        flash = color(255, 60, 40, 100 + sin(frameCount * 0.8) * 70);
+    }
+    drawBear(rival.x, rival.y, 1.15, rival.facing, rival.walk, "#5b4d43", { flash: flash, fade: rival.fade });
+
+    if (rival.state !== "beaten" && rival.health < 60) {
+        push();
+        noStroke();
+        fill(0, 0, 0, 140);
+        rect(rival.x - 30, rival.y - 100, 60, 7, 3);
+        fill("#e0533d");
+        rect(rival.x - 30, rival.y - 100, 60 * rival.health / 60, 7, 3);
+        pop();
+    }
+}
+
+/**
+ * Draws the swipe as a white arc in front of the bear, fading out
+ */
+function drawSwipe() {
+    if (bear.swipeTimer < 8) {
+        return;
+    }
+    const size = 1 + bear.fat / 100 * 0.4;
+    push();
+    noFill();
+    stroke(255, 248, 225, map(bear.swipeTimer, 8, 18, 0, 255));
+    strokeWeight(8);
+    if (bear.facing === 1) {
+        arc(bear.x + 30 * size, bear.y - 30 * size, 90 * size, 90 * size, -HALF_PI, HALF_PI);
+    }
+    else {
+        arc(bear.x - 30 * size, bear.y - 30 * size, 90 * size, 90 * size, HALF_PI, PI + HALF_PI);
+    }
+    pop();
+}
+
+/**
+ * The screen you see when you run out of health
+ */
+function drawDead() {
+    push();
+    noStroke();
+    fill(10, 6, 4, 170);
+    rect(0, 0, width, height);
+    textAlign(CENTER, CENTER);
+    fill(243, 230, 211);
+    textStyle(BOLD);
+    textSize(38);
+    text("Too thin for this forest.", width / 2, height / 2 - 20);
+    textStyle(NORMAL);
+    fill(205, 190, 168);
+    textSize(18);
+    text("Press R to get back up", width / 2, height / 2 + 28);
+    pop();
+}
+
+/**
  * Draws the floating words with a little shadow behind them
  */
 function drawFloatingTexts() {
@@ -665,30 +1077,47 @@ function drawHud() {
     push();
     noStroke();
     fill(22, 16, 11, 200);
-    rect(14, height - 66, 240, 52, 12);
-    fill(243, 230, 211);
-    textSize(13);
-    textAlign(LEFT, BOTTOM);
-    text("Fat", 28, height - 40);
-    textAlign(RIGHT, BOTTOM);
-    text(berriesEaten + " berries", 240, height - 40);
-    // The bar
-    fill(0, 0, 0, 150);
-    rect(28, height - 36, 212, 13, 7);
-    fill("#f0b43c");
-    rect(28, height - 36, 212 * bear.fat / 100, 13, 7);
+    rect(14, height - 82, 240, 68, 12);
+    drawBar("Health", bear.health / bear.maxHealth, round(bear.health) + "/" + bear.maxHealth, "#e0533d", height - 58);
+    drawBar("Fat", bear.fat / 100, berriesEaten + " berries", "#f0b43c", height - 28);
     pop();
+}
+
+/**
+ * Draws one bar with a label on the left and a number on the right
+ */
+function drawBar(label, amount, valueText, colour, y) {
+    fill(0, 0, 0, 150);
+    rect(28, y, 212, 13, 7);
+    fill(colour);
+    rect(28, y, 212 * constrain(amount, 0, 1), 13, 7);
+    fill(243, 230, 211);
+    textSize(12);
+    textAlign(LEFT, BOTTOM);
+    text(label, 28, y - 2);
+    textAlign(RIGHT, BOTTOM);
+    text(valueText, 240, y - 2);
 }
 
 /**
  * Draws any bear. Every bear in the game will use this, just with
  * different sizes, colours and options.
- * options can have: breathing, sitting, sleeping
+ * options can have: breathing, sitting, sleeping,
+ * flash (a colour to flash over him), fade (1 is solid, 0 is invisible)
  */
 function drawBear(x, y, size, facing, walk, fur, options) {
+    // How see-through he is (255 is solid)
+    let alpha = 255;
+    if (options.fade !== undefined) {
+        alpha = options.fade * 255;
+    }
+
     const furColour = color(fur);
     const dark = lerpColor(furColour, color(0), 0.3);
     const light = lerpColor(furColour, color(255, 235, 200), 0.22);
+    furColour.setAlpha(alpha);
+    dark.setAlpha(alpha);
+    light.setAlpha(alpha);
 
     // Legs swing back and forth while walking
     let legSwing = sin(walk) * 7;
@@ -705,7 +1134,7 @@ function drawBear(x, y, size, facing, walk, fur, options) {
     translate(x, y);
     noStroke();
     // Shadow
-    fill(0, 0, 0, 55);
+    fill(0, 0, 0, alpha * 0.22);
     ellipse(0, 2, 80 * size, 20 * size);
     // Flip the bear to face the right way
     scale(facing * size, size);
@@ -739,21 +1168,29 @@ function drawBear(x, y, size, facing, walk, fur, options) {
     fill(furColour);
     ellipse(26, -40, 36, 32);
     // Snout and nose
-    fill("#c9a27a");
+    fill(201, 162, 122, alpha);
     ellipse(41, -35, 18, 13);
-    fill(20, 14, 10);
+    fill(20, 14, 10, alpha);
     ellipse(48, -38, 7, 5);
     // Eye: a line if sleeping, a dot with a shine if awake
     if (options.sleeping) {
-        stroke(20, 14, 10);
+        stroke(20, 14, 10, alpha);
         strokeWeight(2);
         line(29, -44, 35, -44);
     }
     else {
-        fill(20, 14, 10);
+        fill(20, 14, 10, alpha);
         circle(32, -45, 5);
-        fill(255);
+        fill(255, alpha);
         circle(33, -46, 1.6);
+    }
+
+    // Flash a colour over his body and head
+    if (options.flash !== undefined) {
+        noStroke();
+        fill(options.flash);
+        ellipse(0, -26, 70, 44);
+        ellipse(26, -40, 36, 32);
     }
     pop();
 }
