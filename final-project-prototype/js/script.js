@@ -23,6 +23,10 @@
  * the bees chase you until you jump in the river. Salmon jump in the
  * river too, and you can swipe them out of the air.
  *
+ * Your three cubs are lost somewhere in the forest. You'll hear them
+ * before you see them. Once you find one, it follows you, and each cub
+ * follows the one in front of it, so they walk in a little line.
+ *
  * Controls: WASD or the arrow keys to move, SPACE to swipe.
  */
 
@@ -86,6 +90,10 @@ let patches = [];
 let trees = [];
 let bushes = [];
 let rivals = [];
+
+// Your three lost cubs
+let cubs = [];
+let cubsFound = 0;
 
 // Salmon jumping out of the river
 let salmon = [];
@@ -208,6 +216,17 @@ function setUpForest() {
     secondBush.blue = false;
     bushes.push(secondBush);
 
+    // The three cubs. One is up by the top of the river, one is stuck up
+    // a tree (swipe the tree to get it down), and one wandered right
+    // into a rival bear's patch
+    cubs.push(createCub(river.x - 50, mountainHeight + 90));
+    const cubTree = closestTree(380, 620);
+    cubTree.hive = false;
+    const treeCub = createCub(cubTree.x, cubTree.y);
+    treeCub.tree = cubTree;
+    cubs.push(treeCub);
+    cubs.push(createCub(560, 980));
+
     // Rival bears, each guarding their own patch
     rivals.push(createRival(900, 1250));
     rivals.push(createRival(1600, 700));
@@ -275,6 +294,37 @@ function createBush(x, y) {
         bush.berries.push(createBerry());
     }
     return bush;
+}
+
+/**
+ * Returns a new lost cub
+ */
+function createCub(x, y) {
+    const cub = {
+        x: x,
+        y: y,
+        found: false,
+        // The tree it's stuck in (undefined if it's on the ground)
+        tree: undefined,
+        // Counts down while it's falling out of a tree
+        falling: 0,
+        facing: 1,
+        walk: 0
+    };
+    return cub;
+}
+
+/**
+ * Returns the tree closest to the spot passed in
+ */
+function closestTree(x, y) {
+    let closest = trees[0];
+    for (let i = 1; i < trees.length; i++) {
+        if (dist(x, y, trees[i].x, trees[i].y) < dist(x, y, closest.x, closest.y)) {
+            closest = trees[i];
+        }
+    }
+    return closest;
 }
 
 /**
@@ -355,6 +405,7 @@ function updateGame() {
     for (let i = 0; i < trees.length; i++) {
         trees[i].shake = max(trees[i].shake - 1, 0);
     }
+    updateCubs();
     updateBees();
     updateSalmon();
     updateFloatingTexts();
@@ -490,6 +541,7 @@ function swipe() {
         const tree = trees[i];
         if (inSwipe(tree, reach)) {
             tree.shake = 16;
+            shakeCubOut(tree);
             if (tree.hive) {
                 tree.hive = false;
                 feed(8);
@@ -513,6 +565,66 @@ function swipe() {
             addText("+ salmon", fish.x, fish.y - 100, "#ffc2b0");
             playBerryNote(notes[6]);
         }
+    }
+}
+
+/**
+ * If there's a cub stuck in the tree passed in, it falls out
+ */
+function shakeCubOut(tree) {
+    for (let i = 0; i < cubs.length; i++) {
+        const cub = cubs[i];
+        if (cub.tree === tree) {
+            cub.tree = undefined;
+            cub.x = tree.x + 30;
+            cub.y = tree.y + 15;
+            cub.falling = 30;
+            addText("something fell out!", tree.x, tree.y - 150, "#ffffff");
+        }
+    }
+}
+
+/**
+ * Lost cubs call out when you're close. Found cubs follow you in a
+ * line, each one following the one in front (same as Cubs Parade).
+ */
+function updateCubs() {
+    let leader = bear;
+    for (let i = 0; i < cubs.length; i++) {
+        const cub = cubs[i];
+        cub.falling = max(cub.falling - 1, 0);
+        const d = dist(bear.x, bear.y, cub.x, cub.y);
+
+        if (!cub.found) {
+            // Calls out every few seconds when you're kind of close
+            if (d < 350 && frameCount % 150 === i * 40) {
+                addText("mew?", cub.x, cub.y - 140, "#ffffff");
+                playBerryNote(1046.5);
+            }
+            // Walk up to it (once it's on the ground) to find it
+            if (d < 70 && cub.tree === undefined && cub.falling === 0) {
+                cub.found = true;
+                cubsFound += 1;
+                addText("found a cub!", cub.x, cub.y - 70, "#ffffff");
+                noteQueue = [783.99, 1046.5];
+            }
+            continue;
+        }
+
+        // Follow the leader, but keep a little gap
+        if (dist(cub.x, cub.y, leader.x, leader.y) > 45) {
+            cub.x += (leader.x - cub.x) * 0.1;
+            cub.y += (leader.y - cub.y) * 0.1;
+            cub.walk += 0.3;
+        }
+        if (leader.x > cub.x) {
+            cub.facing = 1;
+        }
+        else {
+            cub.facing = -1;
+        }
+        // The next found cub follows this one
+        leader = cub;
     }
 }
 
@@ -1010,6 +1122,14 @@ function drawForest() {
     for (let i = 0; i < rivals.length; i++) {
         things.push({ y: rivals[i].y, type: "rival", thing: rivals[i] });
     }
+    for (let i = 0; i < cubs.length; i++) {
+        // A cub in a tree gets drawn just after its tree, so it's on top of it
+        let cubY = cubs[i].y;
+        if (cubs[i].tree !== undefined) {
+            cubY = cubs[i].tree.y + 1;
+        }
+        things.push({ y: cubY, type: "cub", thing: cubs[i] });
+    }
     things.push({ y: bear.y, type: "bear", thing: bear });
 
     things.sort(function (a, b) {
@@ -1028,6 +1148,9 @@ function drawForest() {
             }
             else if (item.type === "rival") {
                 drawRival(item.thing);
+            }
+            else if (item.type === "cub") {
+                drawCub(item.thing);
             }
             else if (item.type === "bear") {
                 drawPlayer();
@@ -1221,6 +1344,22 @@ function drawRival(rival) {
 }
 
 /**
+ * Draws a cub. A cub in a tree sits on a branch (and wobbles with it).
+ * A cub falling out of a tree drops from up high.
+ */
+function drawCub(cub) {
+    if (cub.tree !== undefined) {
+        const tree = cub.tree;
+        const wobble = sin(tree.shake) * tree.shake * 0.6;
+        drawBear(tree.x - 26 * tree.size + wobble, tree.y - 70 * tree.size, 0.38, 1, 0, "#8a6447", { sitting: true });
+        return;
+    }
+    // falling goes from 30 to 0, so the cub starts high and lands
+    const drop = (cub.falling / 30) * (cub.falling / 30) * 70;
+    drawBear(cub.x, cub.y - drop, 0.45, cub.facing, cub.walk, "#8a6447", {});
+}
+
+/**
  * Draws the swipe as a white arc in front of the bear, fading out
  */
 function drawSwipe() {
@@ -1294,6 +1433,14 @@ function drawHud() {
     rect(14, height - 82, 240, 68, 12);
     drawBar("Health", bear.health / bear.maxHealth, round(bear.health) + "/" + bear.maxHealth, "#e0533d", height - 58);
     drawBar("Fat", bear.fat / 100, berriesEaten + " berries", "#f0b43c", height - 28);
+
+    // How many cubs you've found
+    fill(22, 16, 11, 200);
+    rect(width - 134, height - 52, 120, 38, 12);
+    fill(243, 230, 211);
+    textSize(15);
+    textAlign(CENTER, CENTER);
+    text("Cubs: " + cubsFound + "/3", width - 74, height - 33);
     pop();
 }
 
