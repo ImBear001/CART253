@@ -19,6 +19,10 @@
  * Hits freeze the game for a split second and shake the screen so
  * they feel heavy.
  *
+ * Some trees have beehives. Swipe one and you get honey... and then
+ * the bees chase you until you jump in the river. Salmon jump in the
+ * river too, and you can swipe them out of the air.
+ *
  * Controls: WASD or the arrow keys to move, SPACE to swipe.
  */
 
@@ -83,6 +87,20 @@ let trees = [];
 let bushes = [];
 let rivals = [];
 
+// Salmon jumping out of the river
+let salmon = [];
+
+// The bees, when they're chasing you
+const bees = {
+    x: 0,
+    y: 0,
+    active: false,
+    // Counts up while they chase, used to time the stings
+    timer: 0,
+    walk: 0,
+    facing: 1
+};
+
 // How many berries you've eaten so far
 let berriesEaten = 0;
 
@@ -106,6 +124,8 @@ let grumbleTimer = 0;
 // A deep thump for hits
 let hitVoice = undefined;
 let hitTimer = 0;
+// A buzzing sound while the bees are after you
+let buzzVoice = undefined;
 
 /**
  * Creates the canvas and scatters the ground patches around the world
@@ -145,6 +165,11 @@ function setUpSound() {
     hitVoice = new p5.Oscillator("sine");
     hitVoice.amp(0);
     hitVoice.start();
+
+    buzzVoice = new p5.Oscillator("sawtooth");
+    buzzVoice.freq(220);
+    buzzVoice.amp(0);
+    buzzVoice.start();
 }
 
 /**
@@ -161,6 +186,11 @@ function setUpForest() {
         if (spaceIsFree(x, y)) {
             trees.push(createTree(x, y));
         }
+    }
+
+    // A few trees have beehives in them
+    for (let i = 0; i < 5; i++) {
+        trees[i * 15].hive = true;
     }
 
     while (bushes.length < 18) {
@@ -219,6 +249,9 @@ function createTree(x, y) {
         x: x,
         y: y,
         size: random(0.85, 1.3),
+        hive: false,
+        // Wobbles when you swipe it
+        shake: 0,
         leaves: random(["#d9822b", "#c4452c", "#e2b23a", "#b5552d"])
     };
     return tree;
@@ -319,6 +352,11 @@ function updateGame() {
     for (let i = 0; i < rivals.length; i++) {
         updateRival(rivals[i]);
     }
+    for (let i = 0; i < trees.length; i++) {
+        trees[i].shake = max(trees[i].shake - 1, 0);
+    }
+    updateBees();
+    updateSalmon();
     updateFloatingTexts();
 }
 
@@ -337,6 +375,8 @@ function drawWorld() {
     drawRiver();
     drawMountain();
     drawForest();
+    drawSalmon();
+    drawBees();
     drawSwipe();
     drawFloatingTexts();
     pop();
@@ -442,6 +482,94 @@ function swipe() {
             rival.timer = 25;
             knockBack(rival, bear.x, bear.y, 40);
             landHit(rival.x, rival.y, damage);
+        }
+    }
+
+    // Swiping a tree shakes it. If it has a hive: honey, and bees
+    for (let i = 0; i < trees.length; i++) {
+        const tree = trees[i];
+        if (inSwipe(tree, reach)) {
+            tree.shake = 16;
+            if (tree.hive) {
+                tree.hive = false;
+                feed(8);
+                bear.health = min(bear.health + 40, bear.maxHealth);
+                addText("HONEY!", tree.x, tree.y - 150, "#ffd23f");
+                addText("...BEES?!", bear.x, bear.y - 110, "#ffffff");
+                bees.active = true;
+                bees.x = tree.x + 30;
+                bees.y = tree.y - 70;
+                bees.timer = 0;
+            }
+        }
+    }
+
+    // Swipe a salmon while it's in the air to catch it
+    for (let i = salmon.length - 1; i >= 0; i--) {
+        const fish = salmon[i];
+        if (fish.height > 15 && dist(bear.x, bear.y - 30, fish.x, fish.y - fish.height) < reach) {
+            salmon.splice(i, 1);
+            feed(6);
+            addText("+ salmon", fish.x, fish.y - 100, "#ffc2b0");
+            playBerryNote(notes[6]);
+        }
+    }
+}
+
+/**
+ * The bees chase you and sting you until you jump in the river
+ */
+function updateBees() {
+    if (!bees.active) {
+        return;
+    }
+    // A little faster than you walk when you're fat, so you can't just outrun them
+    walkTowards(bees, bear.x, bear.y - 40, 2.8);
+    bees.timer += 1;
+
+    // Sting every 40 frames while they're on you
+    if (dist(bees.x, bees.y, bear.x, bear.y - 40) < 45 && bees.timer % 40 === 0) {
+        bear.health -= 4;
+        addText("-4", bear.x, bear.y - 100, "#ffd23f");
+        if (bear.health <= 0) {
+            bear.health = 0;
+            state = "dead";
+        }
+    }
+
+    if (inRiver(bear.x)) {
+        bees.active = false;
+        addText("the bees give up", bear.x, bear.y - 120, "#cfeefc");
+    }
+}
+
+/**
+ * Salmon jump up out of the river near the camera, fly in an arc
+ * and splash back down
+ */
+function updateSalmon() {
+    // Every so often, if the river's on screen, a new one jumps
+    const riverOnScreen = river.x < cameraX + width && river.x + river.width > cameraX;
+    if (riverOnScreen && frameCount % 50 === 0 && salmon.length < 4) {
+        const fish = {
+            x: random(river.x + 40, river.x + river.width - 40),
+            y: random(cameraY + 100, cameraY + height - 50),
+            height: 0,
+            timer: 0,
+            direction: random([-1, 1])
+        };
+        salmon.push(fish);
+    }
+    for (let i = salmon.length - 1; i >= 0; i--) {
+        const fish = salmon[i];
+        fish.timer += 1;
+        // sin goes up then back down over 60 frames: a nice jump arc
+        fish.height = sin(fish.timer / 60 * PI) * 80;
+        fish.x += fish.direction * 0.6;
+        // Swimming upstream
+        fish.y -= 1;
+        if (fish.timer >= 60) {
+            salmon.splice(i, 1);
         }
     }
 }
@@ -617,6 +745,7 @@ function getBackUp() {
     bear.hurtTimer = 90;
     bear.x = 1200;
     bear.y = 1500;
+    bees.active = false;
     state = "play";
 }
 
@@ -697,6 +826,15 @@ function updateSound() {
     // Next note in the jingle (only once the last one is done)
     else if (noteQueue.length > 0) {
         playBerryNote(noteQueue.shift());
+    }
+
+    // The buzz wobbles up and down while the bees are chasing you
+    if (bees.active) {
+        buzzVoice.freq(220 + sin(frameCount * 0.8) * 30);
+        buzzVoice.amp(0.06, 0.1);
+    }
+    else {
+        buzzVoice.amp(0, 0.3);
     }
 
     if (hitTimer > 0) {
@@ -911,6 +1049,8 @@ function onScreen(x, y) {
  */
 function drawTree(tree) {
     const s = tree.size;
+    // Shakes side to side when swiped, less and less as shake runs out
+    const wobble = sin(tree.shake) * tree.shake * 0.6;
     push();
     noStroke();
     // Shadow
@@ -924,12 +1064,86 @@ function drawTree(tree) {
     // Leaves: a dark layer, the main layer, and a highlight
     const leaves = color(tree.leaves);
     fill(lerpColor(leaves, color(0), 0.25));
-    ellipse(tree.x - 18 * s, tree.y - 66 * s, 58 * s, 52 * s);
-    ellipse(tree.x + 18 * s, tree.y - 64 * s, 56 * s, 50 * s);
+    ellipse(tree.x - 18 * s + wobble, tree.y - 66 * s, 58 * s, 52 * s);
+    ellipse(tree.x + 18 * s + wobble, tree.y - 64 * s, 56 * s, 50 * s);
     fill(leaves);
-    ellipse(tree.x, tree.y - 90 * s, 68 * s, 60 * s);
+    ellipse(tree.x + wobble, tree.y - 90 * s, 68 * s, 60 * s);
     fill(lerpColor(leaves, color(255, 240, 200), 0.25));
-    ellipse(tree.x - 10 * s, tree.y - 100 * s, 30 * s, 20 * s);
+    ellipse(tree.x - 10 * s + wobble, tree.y - 100 * s, 30 * s, 20 * s);
+
+    if (tree.hive) {
+        // The hive hangs off the side, with a few bees buzzing around it
+        const hiveX = tree.x + 28 * s + wobble;
+        const hiveY = tree.y - 50 * s;
+        fill("#c98a2a");
+        ellipse(hiveX, hiveY, 24, 30);
+        fill("#e3a93c");
+        ellipse(hiveX, hiveY - 6, 20, 7);
+        ellipse(hiveX, hiveY + 4, 22, 7);
+        fill("#3a2810");
+        circle(hiveX, hiveY + 9, 5);
+        fill("#ffd23f");
+        for (let i = 0; i < 3; i++) {
+            circle(hiveX + sin(frameCount * 0.2 + i * 2) * 16, hiveY + cos(frameCount * 0.17 + i) * 12, 3);
+        }
+    }
+    pop();
+}
+
+/**
+ * Draws the bees as a little buzzing cloud. Each bee moves in its own
+ * circle-ish path using sin and cos with different numbers.
+ */
+function drawBees() {
+    if (!bees.active) {
+        return;
+    }
+    push();
+    noStroke();
+    for (let i = 0; i < 10; i++) {
+        const beeX = bees.x + sin(frameCount * 0.3 + i * 1.7) * 22;
+        const beeY = bees.y + cos(frameCount * 0.27 + i * 2.3) * 16;
+        fill("#ffd23f");
+        ellipse(beeX, beeY, 7, 5);
+        fill(30, 20, 0);
+        rect(beeX - 1, beeY - 2.5, 2, 5);
+        fill(255, 255, 255, 150);
+        ellipse(beeX - 1, beeY - 4, 4, 3);
+    }
+    pop();
+}
+
+/**
+ * Draws the salmon in the air, with a shadow on the water below them
+ */
+function drawSalmon() {
+    push();
+    noStroke();
+    for (let i = 0; i < salmon.length; i++) {
+        const fish = salmon[i];
+        // Shadow on the water
+        fill(0, 0, 0, 40);
+        ellipse(fish.x, fish.y, 30, 7);
+        // The fish, tilting up on the way up and down on the way down
+        push();
+        translate(fish.x, fish.y - fish.height);
+        if (fish.timer < 30) {
+            rotate(-0.5 * fish.direction);
+        }
+        else {
+            rotate(0.5 * fish.direction);
+        }
+        scale(fish.direction, 1);
+        fill("#d9786a");
+        ellipse(0, 0, 40, 15);
+        fill("#f0a593");
+        ellipse(2, 3, 30, 6);
+        fill("#b75a50");
+        triangle(-18, 0, -30, -9, -30, 9);
+        fill(20);
+        circle(12, -2, 3);
+        pop();
+    }
     pop();
 }
 
