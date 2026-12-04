@@ -105,3 +105,18 @@ Bear Choir started with Do Re Mi and it sounded like a grade 3 recorder class. I
 Berry Season is the one that feels alive. I don't really play it, I just plant bushes and watch bears fight over berries. Every bear checks every bush, and every bush has its own array of berries, so it's lists inside lists. Press B enough times and the forest gets wiped out in seconds, which is weirdly satisfying.
 
 If I kept going with one, it'd be Berry Season. I'd add winter, so the bears have to eat enough before they hibernate or they don't wake up in the spring. Dark, but it makes the berries matter.
+
+## Final Project Prototype: Before Winter
+![Before Winter](final-project-prototype/beforewinterscreenshot.png)
+
+Back in Berry Season I said if I kept going I'd add winter. So I did. You're a bear, it's autumn, and you've got until the snow to get fat enough to survive. No more three little games this time. It's one big forest, and everything I made this semester is hiding somewhere in it.
+
+The camera scared me going in. I figured a world bigger than the screen meant some huge complicated system. Nope. It's translate() sliding the whole world the opposite way the bear walks, plus constrain() so you can't wander off the map. Walking right off the edge of the canvas and watching the forest just keep going was the moment it stopped feeling like a sketch and started feeling like a game.
+
+I built it one piece at a time and committed after every step: the bear, the forest, berries, sound, rivals, bees, cubs, the cave. Every step taught me something small. The rival bears run on a state ("wander", "chase", "windup", "lunge"), which is just if/else on a word, but it makes them look like they're thinking. Anything that walks toward something uses the same trick: divide by the distance so the step is the same size in every direction, then multiply by the speed. And sin() is apparently the answer to everything. Salmon jumping, trees wobbling, bees buzzing, the old bear snoring. All sin().
+
+It didn't all go smooth. The bear wouldn't move at first because p5 2 doesn't want keyIsDown(65) anymore, it wants keyIsDown("a"). Bear Choir's envelopes don't work with the new sound library either, so every note gets its own little timer that turns it back down. And removing things from an array means looping backwards, or you skip the next one. Cubs Parade already taught me backwards loops once. Apparently I needed it twice.
+
+My favourite part is the bees. Swipe a hive, grab the honey, see "...BEES?!" pop up, and sprint for the river. Hits freeze the game for a split second and shake the screen, which is such a tiny trick but it makes every swipe feel heavy. I also hid my old prototypes everywhere. He breathes when you stand still. He refuses blue berries. One in thirty berries is golden. Leave the tab and come back and he'll tell you exactly how long you were gone, and he keeps count.
+
+And that huge bear snoring in the cave? If you played Don't Wake Him, you've met him. Poke him enough times and you'll find out he still hates it. In the finished version, winter comes, and he's not moving out without a fight.
