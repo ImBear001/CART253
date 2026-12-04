@@ -27,6 +27,11 @@
  * before you see them. Once you find one, it follows you, and each cub
  * follows the one in front of it, so they walk in a little line.
  *
+ * Up at the cave, a huge old bear is asleep, and he's not moving out.
+ * He's the final boss, but not yet: for now he just snores and talks
+ * in his sleep. And at the dark edges of the forest, something is
+ * watching you.
+ *
  * Controls: WASD or the arrow keys to move, SPACE to swipe.
  */
 
@@ -91,6 +96,21 @@ let trees = [];
 let bushes = [];
 let rivals = [];
 
+// The Old Bear, asleep in front of the cave
+const oldBear = {
+    x: 1200,
+    y: 300,
+    // Becomes true the first time you walk up to him
+    met: false,
+    // How many times you've poked him in a row
+    pokes: 0,
+    // Counts down while he wriggles from being poked
+    stir: 0
+};
+
+// Eyes watching from dark bushes at the edges of the forest
+let watchers = [];
+
 // Your three lost cubs
 let cubs = [];
 let cubsFound = 0;
@@ -134,6 +154,8 @@ let hitVoice = undefined;
 let hitTimer = 0;
 // A buzzing sound while the bees are after you
 let buzzVoice = undefined;
+// The Old Bear's snoring
+let snoreVoice = undefined;
 
 /**
  * Creates the canvas and scatters the ground patches around the world
@@ -178,6 +200,11 @@ function setUpSound() {
     buzzVoice.freq(220);
     buzzVoice.amp(0);
     buzzVoice.start();
+
+    snoreVoice = new p5.Oscillator("sine");
+    snoreVoice.freq(70);
+    snoreVoice.amp(0);
+    snoreVoice.start();
 }
 
 /**
@@ -226,6 +253,18 @@ function setUpForest() {
     treeCub.tree = cubTree;
     cubs.push(treeCub);
     cubs.push(createCub(560, 980));
+
+    // Dark bushes with eyes in them, out at the edges of the map
+    const watcherSpots = [[70, 820], [2330, 1620], [90, 1700], [1650, 1750], [2330, 420]];
+    for (let i = 0; i < watcherSpots.length; i++) {
+        const watcher = {
+            x: watcherSpots[i][0],
+            y: watcherSpots[i][1],
+            // 0 is watching, 1 is completely hidden
+            hidden: 0
+        };
+        watchers.push(watcher);
+    }
 
     // Rival bears, each guarding their own patch
     rivals.push(createRival(900, 1250));
@@ -406,6 +445,8 @@ function updateGame() {
         trees[i].shake = max(trees[i].shake - 1, 0);
     }
     updateCubs();
+    updateOldBear();
+    updateWatchers();
     updateBees();
     updateSalmon();
     updateFloatingTexts();
@@ -481,6 +522,8 @@ function moveBear() {
     for (let i = 0; i < trees.length; i++) {
         pushAway(bear, trees[i].x, trees[i].y, 30);
     }
+    // And the Old Bear (he's big, and he's not moving)
+    pushAway(bear, oldBear.x, oldBear.y, 85);
 
     // Stay inside the world, and out of the mountain
     bear.x = constrain(bear.x, 30, worldWidth - 30);
@@ -536,6 +579,11 @@ function swipe() {
         }
     }
 
+    // Poking the Old Bear doesn't hurt him, it just annoys him
+    if (dist(bear.x, bear.y, oldBear.x, oldBear.y) < 170) {
+        pokeOldBear();
+    }
+
     // Swiping a tree shakes it. If it has a hive: honey, and bees
     for (let i = 0; i < trees.length; i++) {
         const tree = trees[i];
@@ -564,6 +612,63 @@ function swipe() {
             feed(6);
             addText("+ salmon", fish.x, fish.y - 100, "#ffc2b0");
             playBerryNote(notes[6]);
+        }
+    }
+}
+
+/**
+ * The Old Bear mumbles in his sleep when you're close. The first
+ * time you find him, you get a hint about what he is.
+ */
+function updateOldBear() {
+    oldBear.stir = max(oldBear.stir - 1, 0);
+    const d = dist(bear.x, bear.y, oldBear.x, oldBear.y);
+
+    if (d < 260 && !oldBear.met) {
+        oldBear.met = true;
+        addText("Something big is sleeping in there.", bear.x, bear.y - 130, "#ffffff");
+    }
+    if (d < 260 && frameCount % 200 === 0) {
+        addText(random(["zzz...", "zzz... come back when it snows", "mmf... my cave..."]), oldBear.x, oldBear.y - 170, "#e8dccb");
+    }
+    // If you stop poking him for a while, he forgets about it
+    if (oldBear.stir === 0 && frameCount % 120 === 0) {
+        oldBear.pokes = 0;
+    }
+}
+
+/**
+ * Swiping the Old Bear: he wriggles, and if you keep doing it
+ * he gets grumpy (but he still won't wake up)
+ */
+function pokeOldBear() {
+    oldBear.pokes += 1;
+    oldBear.stir = 20;
+    grumble();
+    if (oldBear.pokes === 5) {
+        addText("...five more minutes.", oldBear.x, oldBear.y - 190, "#ffffff");
+        shakeAmount = 6;
+    }
+    else if (oldBear.pokes === 12) {
+        addText("I SAID FIVE MORE MINUTES.", oldBear.x, oldBear.y - 190, "#ff9b6a");
+        shakeAmount = 16;
+        knockBack(bear, oldBear.x, oldBear.y, 80);
+        oldBear.pokes = 0;
+    }
+}
+
+/**
+ * The eyes sink back into the dark when you get close,
+ * and slowly come back out when you leave
+ */
+function updateWatchers() {
+    for (let i = 0; i < watchers.length; i++) {
+        const watcher = watchers[i];
+        if (dist(bear.x, bear.y, watcher.x, watcher.y) < 280) {
+            watcher.hidden = min(watcher.hidden + 0.05, 1);
+        }
+        else {
+            watcher.hidden = max(watcher.hidden - 0.005, 0);
         }
     }
 }
@@ -940,6 +1045,13 @@ function updateSound() {
         playBerryNote(noteQueue.shift());
     }
 
+    // Snoring gets louder the closer you are, and goes in and out like breathing
+    const snoreDistance = dist(bear.x, bear.y, oldBear.x, oldBear.y);
+    const loudness = map(snoreDistance, 100, 500, 0.3, 0, true);
+    const breathing = (sin(frameCount * 0.04) + 1) / 2;
+    snoreVoice.freq(60 + breathing * 20);
+    snoreVoice.amp(loudness * breathing, 0.1);
+
     // The buzz wobbles up and down while the bees are chasing you
     if (bees.active) {
         buzzVoice.freq(220 + sin(frameCount * 0.8) * 30);
@@ -1122,6 +1234,10 @@ function drawForest() {
     for (let i = 0; i < rivals.length; i++) {
         things.push({ y: rivals[i].y, type: "rival", thing: rivals[i] });
     }
+    things.push({ y: oldBear.y, type: "oldBear", thing: oldBear });
+    for (let i = 0; i < watchers.length; i++) {
+        things.push({ y: watchers[i].y, type: "watcher", thing: watchers[i] });
+    }
     for (let i = 0; i < cubs.length; i++) {
         // A cub in a tree gets drawn just after its tree, so it's on top of it
         let cubY = cubs[i].y;
@@ -1151,6 +1267,12 @@ function drawForest() {
             }
             else if (item.type === "cub") {
                 drawCub(item.thing);
+            }
+            else if (item.type === "oldBear") {
+                drawOldBear();
+            }
+            else if (item.type === "watcher") {
+                drawWatcher(item.thing);
             }
             else if (item.type === "bear") {
                 drawPlayer();
@@ -1341,6 +1463,53 @@ function drawRival(rival) {
         rect(rival.x - 30, rival.y - 100, 60 * rival.health / 60, 7, 3);
         pop();
     }
+}
+
+/**
+ * Draws the Old Bear: huge, dark and grey around the nose, sitting
+ * asleep in front of the cave with z's floating up. He wriggles
+ * when you poke him.
+ */
+function drawOldBear() {
+    const wriggle = sin(oldBear.stir * 1.5) * oldBear.stir * 0.3;
+    drawBear(oldBear.x + wriggle, oldBear.y, 2.2, 1, 0, "#4b3d33", { sleeping: true, sitting: true });
+
+    push();
+    fill(245, 240, 230, 200);
+    textAlign(CENTER, CENTER);
+    for (let i = 0; i < 3; i++) {
+        // Each z floats up and gets bigger, then starts again
+        const rise = (frameCount * 0.6 + i * 40) % 120;
+        textSize(14 + rise * 0.12);
+        text("z", oldBear.x + 60 + rise * 0.4, oldBear.y - 130 - rise * 0.5);
+    }
+    pop();
+}
+
+/**
+ * Draws a dark bush with two glowing eyes in it. The eyes shrink
+ * and fade as they hide.
+ */
+function drawWatcher(watcher) {
+    push();
+    noStroke();
+    fill(0, 0, 0, 50);
+    ellipse(watcher.x + 6, watcher.y, 110, 24);
+    fill("#1f2a1a");
+    ellipse(watcher.x - 24, watcher.y - 22, 64, 50);
+    ellipse(watcher.x + 24, watcher.y - 22, 64, 50);
+    fill("#26331f");
+    ellipse(watcher.x, watcher.y - 38, 76, 62);
+
+    // Eyes: blink every so often, and get smaller as they hide
+    const blinking = frameCount % 220 < 8;
+    if (watcher.hidden < 1 && !blinking) {
+        const eyeSize = 9 * (1 - watcher.hidden);
+        fill(255, 230, 120, 255 * (1 - watcher.hidden));
+        ellipse(watcher.x - 11, watcher.y - 38, eyeSize, eyeSize * 0.7);
+        ellipse(watcher.x + 11, watcher.y - 38, eyeSize, eyeSize * 0.7);
+    }
+    pop();
 }
 
 /**
