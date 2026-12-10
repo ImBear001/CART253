@@ -5,7 +5,7 @@
 
 You're a bear with one autumn to get fat enough to survive the winter. Eat, fight, find your cubs, and figure out who's sleeping in your cave.
 
-![Before Winter](beforewinterscreenshot.png)
+![Before Winter](final-project-prototype-screenshot.png)
 
 ---
 

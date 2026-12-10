@@ -107,7 +107,7 @@ Berry Season is the one that feels alive. I don't really play it, I just plant b
 If I kept going with one, it'd be Berry Season. I'd add winter, so the bears have to eat enough before they hibernate or they don't wake up in the spring. Dark, but it makes the berries matter.
 
 ## Final Project Prototype: Before Winter
-![Before Winter](final-project-prototype/beforewinterscreenshot.png)
+![Before Winter](final-project-prototype/final-project-prototype-screenshot.png)
 
 Back in Berry Season I said if I kept going I'd add winter. So I did. You're a bear, it's autumn, and you've got until the snow to get fat enough to survive. No more three little games this time. It's one big forest, and everything I made this semester is hiding somewhere in it.
 

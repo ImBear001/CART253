@@ -8,30 +8,30 @@ Welcome to my den. This site collects together and shows off the prototyping wor
 
 - [Reflective Journal](./journal.md)
 
-## Prototypes
-### Prototyping: Instructions
+## Prototyping: Instructions
 
-#### Bear Cave
+Three prototypes drawn with shapes, introducing the bear who shows up in almost everything after this.
+
+### Bear Cave
 
 ![Bear Cave](prototypes/instructions/bear-cave/thebearcavescreenshot.png)
 
 [View it running](https://imbear001.github.io/CART253/prototypes/instructions/bear-cave/) | [See the code](https://github.com/ImBear001/CART253/tree/main/prototypes/instructions/bear-cave)
 
-#### Additive Light
+### Additive Light
 
 ![Additive Light](prototypes/instructions/additive-light/additive-light.png)
 
 [View it running](https://imbear001.github.io/CART253/prototypes/instructions/additive-light/) | [See the code](https://github.com/ImBear001/CART253/tree/main/prototypes/instructions/additive-light)
 
-#### Upside Down Catch
+### Upside Down Catch
 
 ![Upside Down Catch](prototypes/instructions/upside-down-catch/upside-down-catchsc.png)
 
 [View it running](https://imbear001.github.io/CART253/prototypes/instructions/upside-down-catch/) | [See the code](https://github.com/ImBear001/CART253/tree/main/prototypes/instructions/upside-down-catch)
 
-#### Journal
-
-[Process journal entry: Prototyping Instructions](journal.md#prototyping-instructions)
+### Journal
+- [Journal entry: Prototyping Instructions](journal.md#prototyping-instructions)
 
 ## Prototyping: Variables
 
@@ -187,3 +187,29 @@ A little forest that runs itself. Bears get hungry, loop through the whole `bush
 
 ### Journal
 - [Journal entry: Prototyping Arrays](journal.md#prototyping-arrays)
+
+## Final Project Prototype: Before Winter
+
+![Before Winter prototype](final-project-prototype/final-project-prototype-screenshot.png)
+
+The playable prototype of my final project. You're a bear in a forest much bigger than the screen, and you need to get fat before winter. Eat berries (each one plays a note), swipe beehives for honey and run for the river before the bees get you, catch salmon out of the air, fight rival bears and find your three lost cubs. Up at the cave, a huge old bear is asleep.
+
+- [Run it](https://imbear001.github.io/CART253/final-project-prototype/)
+- [Code](https://github.com/ImBear001/CART253/tree/main/final-project-prototype)
+- [Presentation](final-project-prototype/presentation.md)
+
+### Journal
+- [Journal entry: Final Project Prototype](journal.md#final-project-prototype-before-winter)
+
+## Final Project: Before Winter
+
+![Before Winter](final-project/final-project-screenshot.png)
+
+The finished game. Eat berries, find your cubs and beat the rivals, and the forest moves from autumn into winter. When the snow comes, the Old Bear from Don't Wake Him wakes up, and the cave is only yours if you can beat him. When he's down to his last few hits, you choose what kind of bear you are, and there are two endings. Every prototype I made this semester shows up somewhere in it.
+
+- [Run it](https://imbear001.github.io/CART253/final-project/)
+- [Code](https://github.com/ImBear001/CART253/tree/main/final-project)
+- [README](final-project/README.md)
+
+### Journal
+- [Journal entry: Final Project](journal.md#final-project-before-winter)
