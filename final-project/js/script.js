@@ -15,7 +15,9 @@
  * You have three things to do before winter: eat berries, find your
  * cubs and beat the rival bears. Every one you finish, the forest gets
  * deeper into autumn. Finish all three and the snow comes, and the
- * cave is yours to take.
+ * cave is yours to take... except the Old Bear wakes up. He walks at
+ * you, aims (a red line shows where), and charges. After a charge he's
+ * tired, and that's your chance. At half health he gets angry and fast.
  *
  * Almost everything in here comes from my prototypes this semester:
  * Berry Season (bushes), Cubs Parade (cubs following), Bear Choir
@@ -115,7 +117,22 @@ const oldBear = {
     // How many times you've poked him in a row
     pokes: 0,
     // Counts down while he wriggles from being poked
-    stir: 0
+    stir: 0,
+    // The boss fight
+    health: 300,
+    maxHealth: 300,
+    // "sleep", "wake", "walk", "windup", "charge", "tired", "roar" or "beaten"
+    state: "sleep",
+    // Counts down, used differently in each state
+    timer: 0,
+    // Where he's going to charge to (locked in at the end of the windup)
+    targetX: 0,
+    targetY: 0,
+    // Becomes true at half health: he gets faster
+    angry: false,
+    facing: 1,
+    walk: 0,
+    hurtTimer: 0
 };
 
 // Eyes watching from dark bushes at the edges of the forest
@@ -618,6 +635,7 @@ function drawWorld() {
     drawGround();
     drawRiver();
     drawMountain();
+    drawChargeLine();
     drawForest();
     drawSalmon();
     drawBees();
@@ -691,7 +709,10 @@ function moveBear() {
         pushAway(bear, trees[i].x, trees[i].y, 30);
     }
     // And the Old Bear (he's big, and he's not moving)
-    pushAway(bear, oldBear.x, oldBear.y, 85);
+    // (except while he's charging, then he runs right into you)
+    if (oldBear.state !== "charge") {
+        pushAway(bear, oldBear.x, oldBear.y, 85);
+    }
 
     // Stay inside the world, and out of the mountain
     bear.x = constrain(bear.x, 30, worldWidth - 30);
@@ -747,9 +768,16 @@ function swipe() {
         }
     }
 
-    // Poking the Old Bear doesn't hurt him, it just annoys him
-    if (dist(bear.x, bear.y, oldBear.x, oldBear.y) < 170) {
+    // Asleep, poking the Old Bear doesn't hurt him, it just annoys him.
+    // Awake, it's a fight.
+    const oldBearAwake = oldBear.state !== "sleep" && oldBear.state !== "beaten";
+    if (oldBear.state === "sleep" && dist(bear.x, bear.y, oldBear.x, oldBear.y) < 170) {
         pokeOldBear();
+    }
+    else if (oldBearAwake && inSwipe(oldBear, reach + 40)) {
+        oldBear.health -= damage;
+        oldBear.hurtTimer = 10;
+        landHit(oldBear.x, oldBear.y - 60, damage);
     }
 
     // Swiping a tree shakes it. If it has a hive: honey, and bees
@@ -790,23 +818,140 @@ function swipe() {
  */
 function updateOldBear() {
     oldBear.stir = max(oldBear.stir - 1, 0);
+    oldBear.hurtTimer = max(oldBear.hurtTimer - 1, 0);
+    oldBear.timer -= 1;
     const d = dist(bear.x, bear.y, oldBear.x, oldBear.y);
 
+    if (oldBear.state === "sleep") {
+        updateSleepingOldBear(d);
+        return;
+    }
+    if (oldBear.state === "beaten") {
+        return;
+    }
+
+    // He's faster at everything once he's angry
+    let speedUp = 1;
+    if (oldBear.angry) {
+        speedUp = 1.5;
+    }
+
+    if (oldBear.state === "wake") {
+        // He gets up and walks out of the cave into the open snow,
+        // which gives you a second to back off
+        walkTowards(oldBear, cave.x, 620, 2.5);
+        if (oldBear.timer <= 0) {
+            oldBear.state = "walk";
+            oldBear.timer = 90;
+        }
+    }
+    else if (oldBear.state === "walk") {
+        walkTowards(oldBear, bear.x, bear.y, 1.2 * speedUp);
+        if (oldBear.timer <= 0) {
+            oldBear.state = "windup";
+            oldBear.timer = 50 / speedUp;
+            growl(90);
+        }
+    }
+    else if (oldBear.state === "windup") {
+        // Keeps aiming at you until just before he goes, so you have to
+        // move at the last second. He aims 450 pixels past where you are.
+        if (oldBear.timer > 15) {
+            const dx = bear.x - oldBear.x;
+            const dy = bear.y - oldBear.y;
+            const length = dist(0, 0, dx, dy);
+            oldBear.targetX = oldBear.x + dx / length * 450;
+            oldBear.targetY = oldBear.y + dy / length * 450;
+            if (dx > 0) {
+                oldBear.facing = 1;
+            }
+            else {
+                oldBear.facing = -1;
+            }
+        }
+        if (oldBear.timer <= 0) {
+            oldBear.state = "charge";
+            oldBear.timer = 40;
+            shakeAmount = 6;
+        }
+    }
+    else if (oldBear.state === "charge") {
+        walkTowards(oldBear, oldBear.targetX, oldBear.targetY, 11 * speedUp);
+        if (d < 100) {
+            hurtBear(20, oldBear.x, oldBear.y);
+        }
+        const arrived = dist(oldBear.x, oldBear.y, oldBear.targetX, oldBear.targetY) < 15;
+        if (oldBear.timer <= 0 || arrived) {
+            oldBear.state = "tired";
+            oldBear.timer = 80 / speedUp;
+            addText("huff... huff...", oldBear.x, oldBear.y - 180, "#e8dccb");
+        }
+    }
+    else if (oldBear.state === "tired") {
+        // He just stands there catching his breath. This is your chance.
+        if (oldBear.timer <= 0) {
+            oldBear.state = "walk";
+            oldBear.timer = random(60, 120);
+        }
+    }
+    else if (oldBear.state === "roar") {
+        if (oldBear.timer <= 0) {
+            oldBear.state = "walk";
+            oldBear.timer = 40;
+        }
+    }
+
+    // Once he's out, he fights in the open and doesn't go back up to the
+    // cave (that would put him off the top of the screen)
+    if (oldBear.state !== "wake") {
+        oldBear.x = constrain(oldBear.x, 80, worldWidth - 80);
+        oldBear.y = constrain(oldBear.y, 450, worldHeight - 40);
+    }
+
+    // Half health: he gets angry, and faster
+    if (!oldBear.angry && oldBear.health < oldBear.maxHealth / 2) {
+        oldBear.angry = true;
+        oldBear.state = "roar";
+        oldBear.timer = 70;
+        shakeAmount = 25;
+        growl(70);
+        knockBack(bear, oldBear.x, oldBear.y, 80);
+        addText("RRRAAAWR", oldBear.x, oldBear.y - 180, "#ff9b6a");
+    }
+
+    // A few hits left: he can't get up anymore
+    if (oldBear.health < oldBear.maxHealth * 0.1) {
+        oldBear.state = "beaten";
+        bees.active = false;
+        shakeAmount = 12;
+        addText("...", oldBear.x, oldBear.y - 180, "#ffffff");
+    }
+}
+
+/**
+ * While he's asleep he mumbles when you're close, and the first time
+ * you find him you get a hint about what he is. Once winter comes,
+ * walking up to him wakes him up.
+ */
+function updateSleepingOldBear(d) {
     if (d < 260 && !oldBear.met) {
         oldBear.met = true;
         addText("Something big is sleeping in there.", bear.x, bear.y - 130, "#ffffff");
     }
-    if (d < 260 && frameCount % 200 === 0) {
-        if (caveOpen) {
-            addText("zzz... hm? ...snow?", oldBear.x, oldBear.y - 170, "#e8dccb");
-        }
-        else {
-            addText(random(["zzz...", "zzz... come back when it snows", "mmf... my cave..."]), oldBear.x, oldBear.y - 170, "#e8dccb");
-        }
+    if (d < 260 && frameCount % 200 === 0 && !caveOpen) {
+        addText(random(["zzz...", "zzz... come back when it snows", "mmf... my cave..."]), oldBear.x, oldBear.y - 170, "#e8dccb");
     }
     // If you stop poking him for a while, he forgets about it
     if (oldBear.stir === 0 && frameCount % 120 === 0) {
         oldBear.pokes = 0;
+    }
+
+    if (caveOpen && d < 380) {
+        oldBear.state = "wake";
+        oldBear.timer = 120;
+        shakeAmount = 20;
+        growl(80);
+        addText("...you again.", oldBear.x, oldBear.y - 190, "#ffffff");
     }
 }
 
@@ -1166,10 +1311,24 @@ function walkTowards(thing, x, y, speed) {
 function getBackUp() {
     bear.health = bear.maxHealth;
     bear.hurtTimer = 90;
-    bear.x = 1200;
-    bear.y = 1500;
     bees.active = false;
     state = "play";
+
+    if (caveOpen) {
+        // Try the fight again: back a bit from the cave, and he's asleep
+        // again with full health
+        bear.x = cave.x;
+        bear.y = 900;
+        oldBear.x = cave.x;
+        oldBear.y = 300;
+        oldBear.health = oldBear.maxHealth;
+        oldBear.angry = false;
+        oldBear.state = "sleep";
+    }
+    else {
+        bear.x = 1200;
+        bear.y = 1500;
+    }
 }
 
 /**
@@ -1216,6 +1375,16 @@ function playBerryNote(frequency) {
     berryVoice.freq(frequency);
     berryVoice.amp(0.25, 0.02);
     berryNoteTimer = 6;
+}
+
+/**
+ * The Old Bear's growl: the same voice as your roar, but starting lower
+ */
+function growl(frequency) {
+    roarVoice.freq(frequency);
+    roarVoice.freq(frequency * 0.6, 0.8);
+    roarVoice.amp(0.3, 0.05);
+    roarSoundTimer = 50;
 }
 
 /**
@@ -1752,18 +1921,45 @@ function drawRival(rival) {
  * when you poke him.
  */
 function drawOldBear() {
-    const wriggle = sin(oldBear.stir * 1.5) * oldBear.stir * 0.3;
-    drawBear(oldBear.x + wriggle, oldBear.y, 2.2, 1, 0, "#4b3d33", { sleeping: true, sitting: true });
-
-    push();
-    fill(245, 240, 230, 200);
-    textAlign(CENTER, CENTER);
-    for (let i = 0; i < 3; i++) {
-        // Each z floats up and gets bigger, then starts again
-        const rise = (frameCount * 0.6 + i * 40) % 120;
-        textSize(14 + rise * 0.12);
-        text("z", oldBear.x + 60 + rise * 0.4, oldBear.y - 130 - rise * 0.5);
+    // Flash white when hit, red while aiming a charge
+    let flash = undefined;
+    if (oldBear.hurtTimer > 0) {
+        flash = color(255, 255, 255, 160);
     }
+    else if (oldBear.state === "windup") {
+        flash = color(255, 60, 40, 90 + sin(frameCount * 0.7) * 60);
+    }
+    const asleep = oldBear.state === "sleep";
+    const down = asleep || oldBear.state === "beaten";
+    const wriggle = sin(oldBear.stir * 1.5) * oldBear.stir * 0.3;
+    drawBear(oldBear.x + wriggle, oldBear.y, 2.2, oldBear.facing, oldBear.walk, "#4b3d33", { sleeping: down, sitting: down, flash: flash });
+
+    if (asleep) {
+        push();
+        fill(245, 240, 230, 200);
+        textAlign(CENTER, CENTER);
+        for (let i = 0; i < 3; i++) {
+            // Each z floats up and gets bigger, then starts again
+            const rise = (frameCount * 0.6 + i * 40) % 120;
+            textSize(14 + rise * 0.12);
+            text("z", oldBear.x + 60 + rise * 0.4, oldBear.y - 130 - rise * 0.5);
+        }
+        pop();
+    }
+}
+
+/**
+ * Draws the red line on the ground showing where the Old Bear is about
+ * to charge. It pulses so you can't miss it.
+ */
+function drawChargeLine() {
+    if (oldBear.state !== "windup") {
+        return;
+    }
+    push();
+    stroke(220, 40, 30, 110 + sin(frameCount * 0.5) * 60);
+    strokeWeight(60);
+    line(oldBear.x, oldBear.y, oldBear.targetX, oldBear.targetY);
     pop();
 }
 
@@ -1910,6 +2106,15 @@ function drawHud() {
     drawBar("Health", bear.health / bear.maxHealth, round(bear.health) + "/" + bear.maxHealth, "#e0533d", height - 58);
     drawBar("Fat", bear.fat / 100, berriesEaten + " berries", "#f0b43c", height - 28);
 
+    // During the fight the top of the screen is the Old Bear's,
+    // so the checklist (all done by then anyway) and the controls hide
+    const fighting = oldBear.state !== "sleep" && oldBear.state !== "beaten";
+    if (fighting) {
+        drawOldBearHealth();
+        pop();
+        return;
+    }
+
     // The checklist of things to do before winter
     fill(22, 16, 11, 200);
     rect(14, 14, 236, 118, 12);
@@ -1937,6 +2142,28 @@ function drawHud() {
     textAlign(RIGHT, TOP);
     text("WASD move  ·  SPACE swipe  ·  R roar", width - 14, 14);
     pop();
+}
+
+/**
+ * Draws the Old Bear's health bar across the top of the screen.
+ * It turns orange when he gets angry.
+ */
+function drawOldBearHealth() {
+    fill(22, 16, 11, 200);
+    rect(width / 2 - 210, 14, 420, 50, 12);
+    fill(243, 230, 211);
+    textSize(15);
+    textAlign(CENTER, TOP);
+    text("The Old Bear", width / 2, 21);
+    fill(0, 0, 0, 150);
+    rect(width / 2 - 195, 44, 390, 11, 6);
+    if (oldBear.angry) {
+        fill("#ff7a45");
+    }
+    else {
+        fill("#c9442f");
+    }
+    rect(width / 2 - 195, 44, 390 * oldBear.health / oldBear.maxHealth, 11, 6);
 }
 
 /**
