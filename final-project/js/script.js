@@ -20,7 +20,10 @@
  * tired, and that's your chance. At half health he gets angry and fast.
  *
  * When he's down to his last few hits, he can't get up, and it's your
- * choice what happens next.
+ * choice what happens next. Swipe, and you get the cave to yourself.
+ * Sit down next to him instead, and everyone you met this semester
+ * comes home for the winter. The list of bears is loaded from
+ * assets/data/cast.json.
  *
  * Almost everything in here comes from my prototypes this semester:
  * Berry Season (bushes), Cubs Parade (cubs following), Bear Choir
@@ -55,8 +58,18 @@ let cameraX = 0;
 let cameraY = 0;
 
 // What part of the game we're in: "title", "play", "dead",
-// "choice" (the Old Bear can't get up) or "alone" (you swiped)
+// "choice" (the Old Bear can't get up), "alone" (you swiped)
+// or "friends" (you sat down)
 let state = "title";
+
+// The bears from my semester, loaded from assets/data/cast.json
+let castData = undefined;
+
+// Where each bear sits in the cave in the friends ending (x, y)
+const caveSpots = [[110, 360], [190, 350], [520, 350], [600, 356], [680, 350], [90, 450], [180, 455], [540, 452], [640, 458], [730, 446], [260, 362], [750, 380]];
+
+// The Big Dipper (the Great Bear), in the cave opening
+const greatBearStars = [[575, 110], [605, 98], [640, 112], [668, 132], [680, 175], [725, 172], [720, 128]];
 
 // Counts frames during the choice and the ending, to time things
 let sceneTimer = 0;
@@ -218,7 +231,7 @@ let roarSoundTimer = 0;
 /**
  * Creates the canvas and scatters the ground patches around the world
  */
-function setup() {
+async function setup() {
     createCanvas(800, 500);
 
     for (let i = 0; i < 200; i++) {
@@ -231,6 +244,9 @@ function setup() {
         };
         patches.push(patch);
     }
+
+    // Wait for the list of bears to load before starting
+    castData = await loadJSON("assets/data/cast.json");
 
     setUpForest();
     setUpSound();
@@ -512,8 +528,12 @@ function draw() {
     else if (state === "play") {
         updateGame();
     }
-    else if (state === "choice" || state === "alone") {
+    else if (state === "choice" || state === "alone" || state === "friends") {
         sceneTimer += 1;
+        // Holding space speeds up the friends ending
+        if (state === "friends" && sceneTimer > 200 && keyIsDown(" ")) {
+            sceneTimer += 2;
+        }
     }
     updateSound();
     // Shakes calm down over time
@@ -522,6 +542,10 @@ function draw() {
     // The ending takes over the whole screen
     if (state === "alone") {
         drawAloneEnding();
+        return;
+    }
+    if (state === "friends") {
+        drawFriendsEnding();
         return;
     }
 
@@ -948,6 +972,8 @@ function updateOldBear() {
         // Everything stops: now you have to decide
         state = "choice";
         sceneTimer = 0;
+        // Clear any leftover words (like his roar) so the moment is quiet
+        floatingTexts = [];
     }
 }
 
@@ -1505,7 +1531,12 @@ function keyPressed() {
     else if (state === "choice" && sceneTimer > 120 && key === " ") {
         finishHim();
     }
-    else if (state === "alone" && sceneTimer > 500 && (key === "r" || key === "R")) {
+    else if (state === "choice" && sceneTimer > 120 && (key === "e" || key === "E")) {
+        // Sit down next to him
+        state = "friends";
+        sceneTimer = 0;
+    }
+    else if ((state === "alone" || state === "friends") && sceneTimer > 500 && (key === "r" || key === "R")) {
         // Start the whole game over
         window.location.reload();
     }
@@ -2113,10 +2144,13 @@ function drawChoice() {
     textStyle(NORMAL);
     if (sceneTimer > 120) {
         fill(22, 16, 11, 210);
-        rect(width / 2 - 105, height - 130, 210, 58, 12);
+        rect(width / 2 - 230, height - 130, 210, 58, 12);
+        rect(width / 2 + 20, height - 130, 210, 58, 12);
         textSize(21);
         fill(255, 140, 110);
-        text("SPACE  swipe", width / 2, height - 101);
+        text("SPACE  swipe", width / 2 - 125, height - 101);
+        fill(240, 200, 120);
+        text("E  sit down", width / 2 + 125, height - 101);
     }
     pop();
 }
@@ -2161,6 +2195,196 @@ function drawAloneEnding() {
     noStroke();
     fill(0, map(time, 0, 60, 255, 0, true));
     rect(0, 0, width, height);
+    pop();
+}
+
+/**
+ * The ending if you sat down. He talks, then it's the cave again, but
+ * warm this time, and every bear from the semester walks in one at a
+ * time with a name card. The cubs come in as a parade, and The Great
+ * Bear lights up in the sky outside.
+ */
+function drawFriendsEnding() {
+    // First 180 frames: the forest, and he talks to you
+    if (sceneTimer < 180) {
+        drawWorld();
+        let words = "";
+        if (sceneTimer > 90) {
+            words = "Sit. There's room.";
+        }
+        else if (sceneTimer > 20) {
+            words = "...you're the one who kept poking me.";
+        }
+        push();
+        noStroke();
+        if (words !== "") {
+            fill(22, 16, 11, 210);
+            rect(width / 2 - 270, height - 110, 540, 64, 12);
+            fill(243, 230, 211);
+            textAlign(CENTER, CENTER);
+            textSize(21);
+            text(words, width / 2, height - 78);
+        }
+        // Fade to black
+        fill(0, map(sceneTimer, 120, 180, 0, 255, true));
+        rect(0, 0, width, height);
+        pop();
+        return;
+    }
+
+    const time = sceneTimer - 180;
+    const bears = castData.bears;
+
+    // The warm cave
+    background("#1c1410");
+    drawCaveOpening("#3a2a1f");
+    drawGreatBear(time, bears);
+    push();
+    noStroke();
+    fill("#2a1f17");
+    rect(0, 300, width, height - 300);
+    // A warm glow, made of see-through ellipses stacked on top of each other
+    for (let i = 0; i < 8; i++) {
+        fill(255, 170, 80, 10);
+        ellipse(380, 400, 200 + i * 80, 100 + i * 40);
+    }
+    pop();
+
+    // The Old Bear and you, sitting side by side
+    const size = 1.1 + bear.fat / 100 * 0.4;
+    drawBear(320, 400, 1.9, 1, 0, "#4b3d33", { sitting: true, sleeping: time > 300 });
+    drawBear(450, 410, size, -1, 0, bear.fur, { sitting: true, sleeping: time > 1800 });
+
+    // Everyone walks in from the right, one every 110 frames
+    let spot = 0;
+    for (let i = 0; i < bears.length; i++) {
+        const arrival = time - 100 - i * 110;
+        if (bears[i].stars) {
+            // The Great Bear is up in the sky instead (drawGreatBear)
+            continue;
+        }
+        if (bears[i].cubs) {
+            drawCubParade(arrival);
+            continue;
+        }
+        const target = caveSpots[spot];
+        spot += 1;
+        if (arrival > 0) {
+            drawArrivingBear(bears[i], target, arrival, time);
+        }
+    }
+
+    drawNameCard(time, bears);
+
+    const end = 100 + bears.length * 110;
+    drawEndingText("maybe it was the friends", 30, 270, 95, time - end - 30);
+    drawEndingText("we made along the way.", 30, 270, 135, time - end - 90);
+    drawEndingText("thanks for the semester  ·  press R to play again", 15, width / 2, height - 24, time - end - 200);
+    if (time < end) {
+        push();
+        fill(205, 190, 168, 120);
+        textSize(12);
+        textAlign(LEFT, TOP);
+        text("hold SPACE to speed up", 14, 12);
+        pop();
+    }
+
+    // Fade in from black
+    push();
+    noStroke();
+    fill(0, map(time, 0, 60, 255, 0, true));
+    rect(0, 0, width, height);
+    pop();
+}
+
+/**
+ * Draws one bear walking in from the right to its spot, then sitting
+ * down. They all fall asleep near the end.
+ */
+function drawArrivingBear(castBear, target, arrival, time) {
+    // walked goes from 0 to 1 over 90 frames
+    const walked = constrain(arrival / 90, 0, 1);
+    const x = lerp(width + 60, target[0], walked);
+    // Face the middle of the cave
+    let facing = 1;
+    if (x > 400) {
+        facing = -1;
+    }
+    drawBear(x, target[1], 0.8, facing, arrival * 0.25, castBear.fur, { sitting: walked === 1, sleeping: time > 1800 });
+}
+
+/**
+ * Your three cubs come in last, in a little line (like Cubs Parade)
+ */
+function drawCubParade(arrival) {
+    for (let i = 0; i < 3; i++) {
+        // Each cub starts 15 frames after the one in front
+        const cubArrival = arrival - i * 15;
+        if (cubArrival > 0) {
+            const walked = constrain(cubArrival / 100, 0, 1);
+            const x = lerp(width + 40, 230 + i * 40, walked);
+            drawBear(x, 475, 0.45, -1, cubArrival * 0.3, "#8a6447", { sitting: walked === 1 });
+        }
+    }
+}
+
+/**
+ * When it's The Great Bear's turn, the Big Dipper lights up in the
+ * sky outside the cave, star by star, joined with lines
+ */
+function drawGreatBear(time, bears) {
+    // Find which turn is The Great Bear's in the list
+    let turn = 0;
+    for (let i = 0; i < bears.length; i++) {
+        if (bears[i].stars) {
+            turn = i;
+        }
+    }
+    const glowTime = time - 100 - turn * 110;
+    if (glowTime < 0) {
+        return;
+    }
+    const glow = min(glowTime / 80, 1) * 255;
+    push();
+    stroke(255, 236, 180, glow);
+    strokeWeight(2);
+    for (let i = 0; i < greatBearStars.length - 1; i++) {
+        line(greatBearStars[i][0], greatBearStars[i][1], greatBearStars[i + 1][0], greatBearStars[i + 1][1]);
+    }
+    // The last star joins back to the fourth one to close the dipper's bowl
+    line(greatBearStars[6][0], greatBearStars[6][1], greatBearStars[3][0], greatBearStars[3][1]);
+    noStroke();
+    fill(255, 244, 210, glow);
+    for (let i = 0; i < greatBearStars.length; i++) {
+        circle(greatBearStars[i][0], greatBearStars[i][1], 6);
+    }
+    pop();
+}
+
+/**
+ * Shows the name of whoever's walking in right now, and which
+ * prototype they're from. Fades in and out.
+ */
+function drawNameCard(time, bears) {
+    const current = floor((time - 100) / 110);
+    if (current < 0 || current >= bears.length) {
+        return;
+    }
+    const cardTime = time - 100 - current * 110;
+    const fade = min(cardTime / 15, (110 - cardTime) / 15, 1) * 255;
+    push();
+    noStroke();
+    fill(15, 10, 6, fade * 0.7);
+    rect(width / 2 - 200, height - 84, 400, 62, 12);
+    textAlign(CENTER, CENTER);
+    fill(243, 230, 211, fade);
+    textStyle(BOLD);
+    textSize(24);
+    text(bears[current].name, width / 2, height - 62);
+    textStyle(NORMAL);
+    fill(240, 180, 60, fade);
+    textSize(13);
+    text(bears[current].topic + " prototype", width / 2, height - 36);
     pop();
 }
 

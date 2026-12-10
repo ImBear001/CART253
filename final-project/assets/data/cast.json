@@ -1,0 +1,18 @@
+{
+  "bears": [
+    { "name": "Breathing Bear", "topic": "Variables", "fur": "#7a5236" },
+    { "name": "Something's Out There", "topic": "Variables", "fur": "#5e4330" },
+    { "name": "Night in the Cave", "topic": "Variables", "fur": "#4b3a2e" },
+    { "name": "Picky Bear", "topic": "Conditionals", "fur": "#8a5d3b" },
+    { "name": "Lucky Catch", "topic": "Conditionals", "fur": "#6d4a31" },
+    { "name": "Wake Up Bear Spam", "topic": "Events", "fur": "#7b5a40" },
+    { "name": "Dear Bear", "topic": "Events", "fur": "#966a45" },
+    { "name": "Don't Leave Me", "topic": "Events", "fur": "#5a3e2b" },
+    { "name": "Bear Says", "topic": "Functions", "fur": "#83603f" },
+    { "name": "Salmon Run", "topic": "Functions", "fur": "#6a4630" },
+    { "name": "The Great Bear", "topic": "Functions", "stars": true },
+    { "name": "Cubs Parade", "topic": "Arrays", "cubs": true },
+    { "name": "Bear Choir", "topic": "Arrays", "fur": "#7d5437" },
+    { "name": "Berry Season", "topic": "Arrays", "fur": "#8d6440" }
+  ]
+}
