@@ -6,35 +6,37 @@
  * the winter. The forest is way bigger than the screen, so the camera
  * follows you around.
  *
- * Walk into a bush to eat its berries. The more you eat, the fatter
- * (and bigger) you get. Some bushes have blue berries, which you
- * refuse to eat (Picky Bear). And every so often a golden berry grows
- * (Lucky Catch, 1 in 30).
+ * Eat berries to get fatter (and bigger). Swipe beehives for honey,
+ * then run for the river before the bees get you. Catch salmon out of
+ * the air, fight the rival bears, and find your three lost cubs, who
+ * follow you in a line once you find them. Up at the cave, a huge old
+ * bear is asleep, and he's not moving out.
  *
- * Every berry plays the next note of the pentatonic scale from Bear
- * Choir, so eating sounds like a little song.
+ * You have three things to do before winter: eat berries, find your
+ * cubs and beat the rival bears. Every one you finish, the forest gets
+ * deeper into autumn. Finish all three and the snow comes, and the
+ * cave is yours to take.
  *
- * Rival bears guard their own patches of the forest. Get too close and
- * they chase you, flash red, and lunge. Swipe them until they back off.
- * Hits freeze the game for a split second and shake the screen so
- * they feel heavy.
+ * Almost everything in here comes from my prototypes this semester:
+ * Berry Season (bushes), Cubs Parade (cubs following), Bear Choir
+ * (the pentatonic berry notes), Picky Bear (no blue berries),
+ * Lucky Catch (1 in 30 golden berries), Breathing Bear (breathing
+ * when you stand still), Something's Out There (eyes in the dark),
+ * Don't Leave Me (switching tabs) and Don't Wake Him (the Old Bear).
  *
- * Some trees have beehives. Swipe one and you get honey... and then
- * the bees chase you until you jump in the river. Salmon jump in the
- * river too, and you can swipe them out of the air.
+ * Controls:
+ * - WASD or the arrow keys to move
+ * - SPACE to swipe
+ * - R to roar
  *
- * Your three cubs are lost somewhere in the forest. You'll hear them
- * before you see them. Once you find one, it follows you, and each cub
- * follows the one in front of it, so they walk in a little line.
+ * Uses:
+ * p5.js
+ * https://p5js.org
  *
- * Up at the cave, a huge old bear is asleep, and he's not moving out.
- * He's the final boss, but not yet: for now he just snores and talks
- * in his sleep. And at the dark edges of the forest, something is
- * watching you.
+ * p5.sound
+ * https://p5js.org/reference/p5.sound/
  *
- * And if you switch tabs and leave him alone, he notices.
- *
- * Controls: WASD or the arrow keys to move, SPACE to swipe, R to roar.
+ * The CART 253 project template by Pippin Barr
  */
 
 "use strict";
@@ -140,6 +142,25 @@ const bees = {
 // How many berries you've eaten so far
 let berriesEaten = 0;
 
+// What you need to do before winter
+const berriesNeeded = 10;
+let rivalsBeaten = 0;
+// Which tasks have been ticked off already (so each one only celebrates once)
+let berriesDone = false;
+let cubsDone = false;
+let rivalsDone = false;
+
+// The cave opens (and winter comes) once all three tasks are done
+let caveOpen = false;
+
+// The forest changes colour as you finish tasks. The number of tasks
+// done picks the colour, and the last one is winter.
+const groundColours = ["#97853f", "#a07c3c", "#a8703a", "#dfe3e6"];
+const patchColours = ["#8d7c3b", "#93723a", "#9a6837", "#cfd6db"];
+
+// Falling snow, once winter comes
+let snowflakes = [];
+
 // Words that float up and fade away ("ew", "GOLDEN BERRY!" and so on)
 let floatingTexts = [];
 
@@ -179,7 +200,8 @@ function setup() {
             x: random(0, worldWidth),
             y: random(mountainHeight, worldHeight),
             size: random(80, 220),
-            colour: random(["#8d7c3b", "#a3914a"])
+            // Some patches are a bit lighter than the ground, some darker
+            light: random() < 0.5
         };
         patches.push(patch);
     }
@@ -502,13 +524,91 @@ function updateGame() {
     updateBees();
     updateSalmon();
     updateFloatingTexts();
+    checkTasks();
+    if (caveOpen) {
+        updateSnow();
+    }
+}
+
+/**
+ * Ticks off tasks when they're done, and brings winter once all three are
+ */
+function checkTasks() {
+    if (!berriesDone && berriesEaten >= berriesNeeded) {
+        berriesDone = true;
+        taskDone("Fattened up.");
+    }
+    if (!cubsDone && cubsFound === 3) {
+        cubsDone = true;
+        taskDone("All your cubs are home.");
+    }
+    if (!rivalsDone && rivalsBeaten === rivals.length) {
+        rivalsDone = true;
+        taskDone("No more rivals.");
+    }
+
+    if (!caveOpen && tasksDone() === 3) {
+        caveOpen = true;
+        shakeAmount = 10;
+        addText("Snow's coming. Go home to the cave.", bear.x, bear.y - 150, "#ffffff");
+        // Fill the screen with snowflakes
+        for (let i = 0; i < 90; i++) {
+            const snowflake = {
+                x: random(0, width),
+                y: random(0, height),
+                speed: random(0.6, 1.6),
+                size: random(2, 5)
+            };
+            snowflakes.push(snowflake);
+        }
+    }
+}
+
+/**
+ * Celebrates a finished task: a message and a little jingle
+ */
+function taskDone(message) {
+    addText(message, bear.x, bear.y - 130, "#f0b43c");
+    noteQueue = [392.0, 523.25, 659.25];
+}
+
+/**
+ * Returns how many of the three tasks are done (0 to 3)
+ */
+function tasksDone() {
+    let done = 0;
+    if (berriesDone) {
+        done += 1;
+    }
+    if (cubsDone) {
+        done += 1;
+    }
+    if (rivalsDone) {
+        done += 1;
+    }
+    return done;
+}
+
+/**
+ * Snow falls down the screen, drifts side to side, and wraps back to the top
+ */
+function updateSnow() {
+    for (let i = 0; i < snowflakes.length; i++) {
+        const snowflake = snowflakes[i];
+        snowflake.y += snowflake.speed;
+        snowflake.x += sin(frameCount * 0.02 + i) * 0.5;
+        if (snowflake.y > height) {
+            snowflake.y = 0;
+            snowflake.x = random(0, width);
+        }
+    }
 }
 
 /**
  * Draws the whole forest from the camera's point of view
  */
 function drawWorld() {
-    background("#97853f");
+    background(groundColours[tasksDone()]);
 
     // Everything in here is drawn in world positions, and translate()
     // slides the whole world so the camera's spot is at the top left.
@@ -523,6 +623,21 @@ function drawWorld() {
     drawBees();
     drawSwipe();
     drawFloatingTexts();
+    pop();
+
+    drawSnow();
+}
+
+/**
+ * Draws the snow on the screen (not in the world, so it falls past the camera)
+ */
+function drawSnow() {
+    push();
+    noStroke();
+    fill(255, 255, 255, 220);
+    for (let i = 0; i < snowflakes.length; i++) {
+        circle(snowflakes[i].x, snowflakes[i].y, snowflakes[i].size);
+    }
     pop();
 }
 
@@ -682,7 +797,12 @@ function updateOldBear() {
         addText("Something big is sleeping in there.", bear.x, bear.y - 130, "#ffffff");
     }
     if (d < 260 && frameCount % 200 === 0) {
-        addText(random(["zzz...", "zzz... come back when it snows", "mmf... my cave..."]), oldBear.x, oldBear.y - 170, "#e8dccb");
+        if (caveOpen) {
+            addText("zzz... hm? ...snow?", oldBear.x, oldBear.y - 170, "#e8dccb");
+        }
+        else {
+            addText(random(["zzz...", "zzz... come back when it snows", "mmf... my cave..."]), oldBear.x, oldBear.y - 170, "#e8dccb");
+        }
     }
     // If you stop poking him for a while, he forgets about it
     if (oldBear.stir === 0 && frameCount % 120 === 0) {
@@ -1012,6 +1132,7 @@ function updateRival(rival) {
             rival.facing = -1;
         }
         feed(6);
+        rivalsBeaten += 1;
         shakeAmount = 10;
         addText("it backs off", rival.x, rival.y - 100, "#ffffff");
     }
@@ -1266,8 +1387,16 @@ function inRiver(x) {
 function drawGround() {
     push();
     noStroke();
+    // Patches change colour with the seasons, like the ground
+    const patchColour = color(patchColours[tasksDone()]);
+    const lightPatchColour = lerpColor(patchColour, color(255, 245, 210), 0.15);
     for (let i = 0; i < patches.length; i++) {
-        fill(patches[i].colour);
+        if (patches[i].light) {
+            fill(lightPatchColour);
+        }
+        else {
+            fill(patchColour);
+        }
         ellipse(patches[i].x, patches[i].y, patches[i].size, patches[i].size * 0.55);
     }
     pop();
@@ -1283,7 +1412,13 @@ function drawRiver() {
     fill("#b49c6c");
     rect(river.x - 12, 0, river.width + 24, worldHeight);
     // Water
-    fill("#3e7c99");
+    // Water (icy once winter comes)
+    if (caveOpen) {
+        fill("#a9c7d4");
+    }
+    else {
+        fill("#3e7c99");
+    }
     rect(river.x, 0, river.width, worldHeight);
 
     // Flowing lines. Only the ones near the camera get drawn, the
@@ -1311,6 +1446,14 @@ function drawMountain() {
     // A bumpy bottom edge made of circles
     for (let x = 0; x <= worldWidth; x += 60) {
         circle(x, mountainHeight, 70 + (x % 7) * 6);
+    }
+    // Snow on the top of the mountain in winter
+    if (caveOpen) {
+        fill("#f2f4f6");
+        rect(0, 0, worldWidth, 90);
+        for (let x = 0; x <= worldWidth; x += 50) {
+            circle(x, 90, 50);
+        }
     }
     // The cave: a dark arch with a rocky rim
     fill("#3d3732");
@@ -1394,6 +1537,33 @@ function onScreen(x, y) {
 }
 
 /**
+ * Draws a beehive hanging off the side of a tree (if it has one),
+ * with a few bees buzzing around it
+ */
+function drawHive(tree, wobble) {
+    if (!tree.hive) {
+        return;
+    }
+    const s = tree.size;
+    push();
+    noStroke();
+    const hiveX = tree.x + 28 * s + wobble;
+    const hiveY = tree.y - 50 * s;
+    fill("#c98a2a");
+    ellipse(hiveX, hiveY, 24, 30);
+    fill("#e3a93c");
+    ellipse(hiveX, hiveY - 6, 20, 7);
+    ellipse(hiveX, hiveY + 4, 22, 7);
+    fill("#3a2810");
+    circle(hiveX, hiveY + 9, 5);
+    fill("#ffd23f");
+    for (let i = 0; i < 3; i++) {
+        circle(hiveX + sin(frameCount * 0.2 + i * 2) * 16, hiveY + cos(frameCount * 0.17 + i) * 12, 3);
+    }
+    pop();
+}
+
+/**
  * Draws a tree: shadow, trunk with a lighter edge, and three layers of leaves
  */
 function drawTree(tree) {
@@ -1410,8 +1580,25 @@ function drawTree(tree) {
     rect(tree.x - 7 * s, tree.y - 56 * s, 14 * s, 58 * s, 4);
     fill("#5e4430");
     rect(tree.x - 7 * s, tree.y - 56 * s, 5 * s, 58 * s, 4);
-    // Leaves: a dark layer, the main layer, and a highlight
-    const leaves = color(tree.leaves);
+    // Winter: no leaves, just bare branches with snow on them
+    if (caveOpen) {
+        stroke("#4a3424");
+        strokeWeight(3 * s);
+        line(tree.x, tree.y - 50 * s, tree.x - 22 * s + wobble, tree.y - 88 * s);
+        line(tree.x, tree.y - 56 * s, tree.x + 20 * s + wobble, tree.y - 92 * s);
+        line(tree.x, tree.y - 56 * s, tree.x + wobble, tree.y - 108 * s);
+        noStroke();
+        fill("#f6f8fa");
+        ellipse(tree.x + wobble, tree.y - 108 * s, 22 * s, 8 * s);
+        ellipse(tree.x - 22 * s + wobble, tree.y - 88 * s, 16 * s, 6 * s);
+        drawHive(tree, wobble);
+        pop();
+        return;
+    }
+
+    // Leaves: a dark layer, the main layer, and a highlight.
+    // The more tasks you've done, the browner and deeper into autumn they get.
+    const leaves = lerpColor(color(tree.leaves), color("#7a4a2a"), tasksDone() * 0.2);
     fill(lerpColor(leaves, color(0), 0.25));
     ellipse(tree.x - 18 * s + wobble, tree.y - 66 * s, 58 * s, 52 * s);
     ellipse(tree.x + 18 * s + wobble, tree.y - 64 * s, 56 * s, 50 * s);
@@ -1420,22 +1607,7 @@ function drawTree(tree) {
     fill(lerpColor(leaves, color(255, 240, 200), 0.25));
     ellipse(tree.x - 10 * s + wobble, tree.y - 100 * s, 30 * s, 20 * s);
 
-    if (tree.hive) {
-        // The hive hangs off the side, with a few bees buzzing around it
-        const hiveX = tree.x + 28 * s + wobble;
-        const hiveY = tree.y - 50 * s;
-        fill("#c98a2a");
-        ellipse(hiveX, hiveY, 24, 30);
-        fill("#e3a93c");
-        ellipse(hiveX, hiveY - 6, 20, 7);
-        ellipse(hiveX, hiveY + 4, 22, 7);
-        fill("#3a2810");
-        circle(hiveX, hiveY + 9, 5);
-        fill("#ffd23f");
-        for (let i = 0; i < 3; i++) {
-            circle(hiveX + sin(frameCount * 0.2 + i * 2) * 16, hiveY + cos(frameCount * 0.17 + i) * 12, 3);
-        }
-    }
+    drawHive(tree, wobble);
     pop();
 }
 
@@ -1529,6 +1701,11 @@ function drawBush(bush) {
         // A tiny shine on every berry
         fill(255, 255, 255, 150);
         circle(bush.x + berry.offsetX - 2, bush.y + berry.offsetY - 2, 3);
+    }
+    // A little snow on top in winter
+    if (caveOpen) {
+        fill("#f6f8fa");
+        ellipse(bush.x, bush.y - 44, 40, 10);
     }
     pop();
 }
@@ -1722,8 +1899,8 @@ function drawFloatingTexts() {
 }
 
 /**
- * Draws the fat bar and the berry count in the corner of the screen
- * (not in the world, so it stays put when the camera moves)
+ * Draws the health and fat bars and the checklist on the screen
+ * (not in the world, so they stay put when the camera moves)
  */
 function drawHud() {
     push();
@@ -1733,19 +1910,61 @@ function drawHud() {
     drawBar("Health", bear.health / bear.maxHealth, round(bear.health) + "/" + bear.maxHealth, "#e0533d", height - 58);
     drawBar("Fat", bear.fat / 100, berriesEaten + " berries", "#f0b43c", height - 28);
 
-    // How many cubs you've found
+    // The checklist of things to do before winter
     fill(22, 16, 11, 200);
-    rect(width - 134, height - 52, 120, 38, 12);
-    fill(243, 230, 211);
-    textSize(15);
-    textAlign(CENTER, CENTER);
-    text("Cubs: " + cubsFound + "/3", width - 74, height - 33);
+    rect(14, 14, 236, 118, 12);
+    fill(240, 180, 60);
+    textSize(13);
+    textAlign(LEFT, TOP);
+    text("Before winter", 28, 24);
+    drawTask("Eat berries", min(berriesEaten, berriesNeeded), berriesNeeded, berriesDone, 46);
+    drawTask("Find your cubs", cubsFound, 3, cubsDone, 68);
+    drawTask("Beat the rivals", rivalsBeaten, rivals.length, rivalsDone, 90);
+    textSize(13);
+    textAlign(LEFT, TOP);
+    if (caveOpen) {
+        fill(240, 180, 60);
+        text("The cave is open.", 28, 112);
+    }
+    else {
+        fill(185, 166, 140);
+        text("Then the cave opens.", 28, 112);
+    }
 
     // Controls in the top corner
     fill(243, 230, 211, 150);
     textSize(13);
     textAlign(RIGHT, TOP);
     text("WASD move  ·  SPACE swipe  ·  R roar", width - 14, 14);
+    pop();
+}
+
+/**
+ * Draws one line of the checklist: a box (ticked if done), the task and the count
+ */
+function drawTask(name, count, needed, done, y) {
+    push();
+    noFill();
+    stroke(240, 180, 60);
+    strokeWeight(2);
+    rect(28, y + 2, 13, 13, 3);
+    if (done) {
+        // The tick
+        strokeWeight(3);
+        line(31, y + 8, 34, y + 12);
+        line(34, y + 12, 39, y + 4);
+    }
+    noStroke();
+    // Done tasks go grey
+    if (done) {
+        fill(160, 148, 130);
+    }
+    else {
+        fill(243, 230, 211);
+    }
+    textSize(15);
+    textAlign(LEFT, TOP);
+    text(name + "  " + count + "/" + needed, 50, y);
     pop();
 }
 
