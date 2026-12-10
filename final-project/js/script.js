@@ -19,6 +19,9 @@
  * you, aims (a red line shows where), and charges. After a charge he's
  * tired, and that's your chance. At half health he gets angry and fast.
  *
+ * When he's down to his last few hits, he can't get up, and it's your
+ * choice what happens next.
+ *
  * Almost everything in here comes from my prototypes this semester:
  * Berry Season (bushes), Cubs Parade (cubs following), Bear Choir
  * (the pentatonic berry notes), Picky Bear (no blue berries),
@@ -51,8 +54,12 @@ const worldHeight = 1800;
 let cameraX = 0;
 let cameraY = 0;
 
-// What part of the game we're in: "title", "play" or "dead"
+// What part of the game we're in: "title", "play", "dead",
+// "choice" (the Old Bear can't get up) or "alone" (you swiped)
 let state = "title";
+
+// Counts frames during the choice and the ending, to time things
+let sceneTimer = 0;
 
 // For noticing when you switch tabs: when you left, and how many times
 let leftAt = 0;
@@ -132,7 +139,9 @@ const oldBear = {
     angry: false,
     facing: 1,
     walk: 0,
-    hurtTimer: 0
+    hurtTimer: 0,
+    // Goes from 1 to 0 if you finish him
+    fade: 1
 };
 
 // Eyes watching from dark bushes at the edges of the forest
@@ -503,13 +512,25 @@ function draw() {
     else if (state === "play") {
         updateGame();
     }
+    else if (state === "choice" || state === "alone") {
+        sceneTimer += 1;
+    }
     updateSound();
     // Shakes calm down over time
     shakeAmount *= 0.88;
 
+    // The ending takes over the whole screen
+    if (state === "alone") {
+        drawAloneEnding();
+        return;
+    }
+
     drawWorld();
     if (state === "title") {
         drawTitle();
+    }
+    else if (state === "choice") {
+        drawChoice();
     }
     else {
         drawHud();
@@ -924,7 +945,9 @@ function updateOldBear() {
         oldBear.state = "beaten";
         bees.active = false;
         shakeAmount = 12;
-        addText("...", oldBear.x, oldBear.y - 180, "#ffffff");
+        // Everything stops: now you have to decide
+        state = "choice";
+        sceneTimer = 0;
     }
 }
 
@@ -1477,9 +1500,30 @@ function keyPressed() {
     else if (state === "dead" && (key === "r" || key === "R")) {
         getBackUp();
     }
+    // Wait 2 seconds before taking an answer, so you don't swipe him
+    // by accident because you were still mashing space from the fight
+    else if (state === "choice" && sceneTimer > 120 && key === " ") {
+        finishHim();
+    }
+    else if (state === "alone" && sceneTimer > 500 && (key === "r" || key === "R")) {
+        // Start the whole game over
+        window.location.reload();
+    }
 
     // Stops space and the arrow keys from scrolling the page
     return false;
+}
+
+/**
+ * You chose to swipe. One last heavy hit, and he's gone.
+ */
+function finishHim() {
+    state = "alone";
+    sceneTimer = 0;
+    freezeFrames = 12;
+    shakeAmount = 30;
+    playHit(45);
+    growl(60);
 }
 
 /**
@@ -1932,7 +1976,7 @@ function drawOldBear() {
     const asleep = oldBear.state === "sleep";
     const down = asleep || oldBear.state === "beaten";
     const wriggle = sin(oldBear.stir * 1.5) * oldBear.stir * 0.3;
-    drawBear(oldBear.x + wriggle, oldBear.y, 2.2, oldBear.facing, oldBear.walk, "#4b3d33", { sleeping: down, sitting: down, flash: flash });
+    drawBear(oldBear.x + wriggle, oldBear.y, 2.2, oldBear.facing, oldBear.walk, "#4b3d33", { sleeping: down, sitting: down, flash: flash, fade: oldBear.fade });
 
     if (asleep) {
         push();
@@ -2049,6 +2093,126 @@ function drawTitle() {
     // Pulses in and out
     fill(243, 230, 211, 150 + sin(frameCount * 0.08) * 100);
     text("click, then press any key", width / 2, height / 2 + 85);
+    pop();
+}
+
+/**
+ * The Old Bear can't get up. The screen goes dark, and after a moment
+ * you get to choose what to do.
+ */
+function drawChoice() {
+    push();
+    noStroke();
+    fill(10, 8, 6, min(sceneTimer * 2, 120));
+    rect(0, 0, width, height);
+    textAlign(CENTER, CENTER);
+    fill(243, 230, 211);
+    textStyle(BOLD);
+    textSize(30);
+    text("He can't get up.", width / 2, 120);
+    textStyle(NORMAL);
+    if (sceneTimer > 120) {
+        fill(22, 16, 11, 210);
+        rect(width / 2 - 105, height - 130, 210, 58, 12);
+        textSize(21);
+        fill(255, 140, 110);
+        text("SPACE  swipe", width / 2, height - 101);
+    }
+    pop();
+}
+
+/**
+ * The ending if you swiped: he fades away in the snow, then it's just
+ * you, in a cold, empty cave
+ */
+function drawAloneEnding() {
+    // First 150 frames: the forest, with him fading away
+    if (sceneTimer < 150) {
+        oldBear.fade = max(1 - sceneTimer / 100, 0);
+        drawWorld();
+        // Fade to black at the end
+        push();
+        noStroke();
+        fill(0, map(sceneTimer, 90, 150, 0, 255, true));
+        rect(0, 0, width, height);
+        pop();
+        return;
+    }
+
+    // Then the cave: cold blue walls, the opening with snow falling
+    // outside, and you sitting alone
+    const time = sceneTimer - 150;
+    background("#0c1017");
+    drawCaveOpening("#1b222b");
+    push();
+    noStroke();
+    fill("#141a22");
+    rect(0, 300, width, height - 300);
+    pop();
+    const size = 1.1 + bear.fat / 100 * 0.4;
+    drawBear(400, 410, size, 1, 0, bear.fur, { sitting: true, sleeping: time > 220 });
+
+    drawEndingText("You made it through winter.", 30, 290, 80, time - 60);
+    drawEndingText("Alone.", 24, 290, 122, time - 180);
+    drawEndingText("press R to play again", 15, width / 2, height - 24, time - 280);
+
+    // Fade in from black
+    push();
+    noStroke();
+    fill(0, map(time, 0, 60, 255, 0, true));
+    rect(0, 0, width, height);
+    pop();
+}
+
+/**
+ * Draws the cave opening at the back of the cave: a circle of night
+ * sky with snow falling past, and a rocky rim in the colour passed in
+ */
+function drawCaveOpening(rimColour) {
+    push();
+    noStroke();
+    // The night sky
+    fill("#0d1a30");
+    circle(650, 160, 260);
+    // Stars that twinkle (sin with different numbers so they don't
+    // move around, they just get brighter and dimmer)
+    for (let i = 0; i < 40; i++) {
+        const starX = 650 + sin(i * 12.9) * 100;
+        const starY = 140 + cos(i * 7.3) * 80;
+        fill(255, 255, 255, 140 + sin(frameCount * 0.05 + i) * 90);
+        circle(starX, starY, 2);
+    }
+    // Snow falling outside
+    fill(255, 255, 255, 200);
+    for (let i = 0; i < 30; i++) {
+        const snowX = 545 + (i * 37) % 210;
+        const snowY = 50 + (i * 53 + frameCount * (0.6 + (i % 3) * 0.3)) % 200;
+        circle(snowX, snowY, 3);
+    }
+    // Snowy ground outside: the bottom slice of the circle
+    // (CHORD closes the arc with a straight line across)
+    fill("#e6e1d8");
+    arc(650, 160, 260, 260, 0.6, PI - 0.6, CHORD);
+    // The rocky rim around the opening
+    noFill();
+    stroke(rimColour);
+    strokeWeight(40);
+    circle(650, 160, 300);
+    pop();
+}
+
+/**
+ * Draws words centred on x, y that fade in once time goes past 0
+ */
+function drawEndingText(words, size, x, y, time) {
+    if (time < 0) {
+        return;
+    }
+    push();
+    textAlign(CENTER, CENTER);
+    textSize(size);
+    fill(255, 240, 215, min(time * 4, 255));
+    text(words, x, y);
     pop();
 }
 
