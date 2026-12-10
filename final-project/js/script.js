@@ -1,0 +1,1862 @@
+/**
+ * Before Winter
+ * Tyler Myrans
+ *
+ * You're a bear with one autumn to get fat enough to make it through
+ * the winter. The forest is way bigger than the screen, so the camera
+ * follows you around.
+ *
+ * Walk into a bush to eat its berries. The more you eat, the fatter
+ * (and bigger) you get. Some bushes have blue berries, which you
+ * refuse to eat (Picky Bear). And every so often a golden berry grows
+ * (Lucky Catch, 1 in 30).
+ *
+ * Every berry plays the next note of the pentatonic scale from Bear
+ * Choir, so eating sounds like a little song.
+ *
+ * Rival bears guard their own patches of the forest. Get too close and
+ * they chase you, flash red, and lunge. Swipe them until they back off.
+ * Hits freeze the game for a split second and shake the screen so
+ * they feel heavy.
+ *
+ * Some trees have beehives. Swipe one and you get honey... and then
+ * the bees chase you until you jump in the river. Salmon jump in the
+ * river too, and you can swipe them out of the air.
+ *
+ * Your three cubs are lost somewhere in the forest. You'll hear them
+ * before you see them. Once you find one, it follows you, and each cub
+ * follows the one in front of it, so they walk in a little line.
+ *
+ * Up at the cave, a huge old bear is asleep, and he's not moving out.
+ * He's the final boss, but not yet: for now he just snores and talks
+ * in his sleep. And at the dark edges of the forest, something is
+ * watching you.
+ *
+ * And if you switch tabs and leave him alone, he notices.
+ *
+ * Controls: WASD or the arrow keys to move, SPACE to swipe, R to roar.
+ */
+
+"use strict";
+
+// The world is much bigger than the canvas
+const worldWidth = 2400;
+const worldHeight = 1800;
+
+// Where the camera is looking (the top left corner of the screen in the world)
+let cameraX = 0;
+let cameraY = 0;
+
+// What part of the game we're in: "title", "play" or "dead"
+let state = "title";
+
+// For noticing when you switch tabs: when you left, and how many times
+let leftAt = 0;
+let timesLeft = 0;
+
+// The screen shakes when something big happens, then calms down
+let shakeAmount = 0;
+
+// When a hit lands the whole game freezes for a few frames so it feels heavy
+let freezeFrames = 0;
+
+// The river runs down the right side of the map, top to bottom
+const river = {
+    x: 1880,
+    width: 200
+};
+
+// The mountain runs along the top of the map, with the cave in the middle
+const mountainHeight = 240;
+const cave = {
+    x: 1200,
+    y: 200
+};
+
+// The player
+const bear = {
+    x: 1200,
+    y: 1500,
+    // 1 is facing right, -1 is facing left
+    facing: 1,
+    // Goes up while walking, used to swing the legs
+    walk: 0,
+    moving: false,
+    fur: "#6b4630",
+    // 0 to 100. The fatter you are, the bigger you get
+    fat: 20,
+    // Health goes up as you get fatter
+    health: 100,
+    maxHealth: 100,
+    // Counts down while a swipe is happening
+    swipeTimer: 0,
+    // Counts down after getting hurt, so you can't get hit twice in a row
+    hurtTimer: 0,
+    // Counts down until you can roar again
+    roarTimer: 0
+};
+
+// Lighter and darker patches on the ground, so you can tell you're moving
+let patches = [];
+
+// The things in the forest
+let trees = [];
+let bushes = [];
+let rivals = [];
+
+// The Old Bear, asleep in front of the cave
+const oldBear = {
+    x: 1200,
+    y: 300,
+    // Becomes true the first time you walk up to him
+    met: false,
+    // How many times you've poked him in a row
+    pokes: 0,
+    // Counts down while he wriggles from being poked
+    stir: 0
+};
+
+// Eyes watching from dark bushes at the edges of the forest
+let watchers = [];
+
+// Your three lost cubs
+let cubs = [];
+let cubsFound = 0;
+
+// Salmon jumping out of the river
+let salmon = [];
+
+// The bees, when they're chasing you
+const bees = {
+    x: 0,
+    y: 0,
+    active: false,
+    // Counts up while they chase, used to time the stings
+    timer: 0,
+    walk: 0,
+    facing: 1
+};
+
+// How many berries you've eaten so far
+let berriesEaten = 0;
+
+// Words that float up and fade away ("ew", "GOLDEN BERRY!" and so on)
+let floatingTexts = [];
+
+// SOUND (same oscillator idea as Bear Choir)
+// The pentatonic scale from Bear Choir: no clashing notes, so it always sounds nice
+const notes = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
+// Which note the next berry will play
+let noteIndex = 0;
+// The voice that sings the berry notes
+let berryVoice = undefined;
+// A low voice for grumbling
+let grumbleVoice = undefined;
+// Notes waiting to be played one after the other (for the golden berry jingle)
+let noteQueue = [];
+// Counts down while a note is playing, then the note fades out
+let berryNoteTimer = 0;
+let grumbleTimer = 0;
+// A deep thump for hits
+let hitVoice = undefined;
+let hitTimer = 0;
+// A buzzing sound while the bees are after you
+let buzzVoice = undefined;
+// The Old Bear's snoring
+let snoreVoice = undefined;
+// Your roar
+let roarVoice = undefined;
+let roarSoundTimer = 0;
+
+/**
+ * Creates the canvas and scatters the ground patches around the world
+ */
+function setup() {
+    createCanvas(800, 500);
+
+    for (let i = 0; i < 200; i++) {
+        const patch = {
+            x: random(0, worldWidth),
+            y: random(mountainHeight, worldHeight),
+            size: random(80, 220),
+            colour: random(["#8d7c3b", "#a3914a"])
+        };
+        patches.push(patch);
+    }
+
+    setUpForest();
+    setUpSound();
+
+    // Switching tabs isn't a p5 thing, it's a normal browser event
+    document.addEventListener("visibilitychange", tabChanged);
+
+    // Start the camera on the bear so the title screen shows the forest
+    moveCamera();
+}
+
+/**
+ * Runs when you switch away from the tab or come back to it.
+ * When you come back, the bear tells you how long you were gone,
+ * and gets more dramatic every time.
+ */
+function tabChanged() {
+    if (document.hidden) {
+        leftAt = millis();
+        return;
+    }
+    const seconds = round((millis() - leftAt) / 1000);
+    if (state !== "play" || seconds < 1) {
+        return;
+    }
+    timesLeft += 1;
+    let message = "You left me for " + seconds + " seconds.";
+    if (timesLeft === 2) {
+        message = "Again? " + seconds + " seconds.";
+    }
+    else if (timesLeft >= 3) {
+        message = seconds + " seconds. I counted. That's " + timesLeft + " times now.";
+    }
+    addText(message, bear.x, bear.y - 120, "#ffffff");
+    grumble();
+}
+
+/**
+ * Makes the oscillators. They start silent (amp 0) and only get loud
+ * when a note plays. The browser won't actually play sound until you
+ * press a key or click, so userStartAudio() gets called in keyPressed().
+ */
+function setUpSound() {
+    berryVoice = new p5.Oscillator("triangle");
+    berryVoice.amp(0);
+    berryVoice.start();
+
+    grumbleVoice = new p5.Oscillator("sine");
+    grumbleVoice.freq(110);
+    grumbleVoice.amp(0);
+    grumbleVoice.start();
+
+    hitVoice = new p5.Oscillator("sine");
+    hitVoice.amp(0);
+    hitVoice.start();
+
+    buzzVoice = new p5.Oscillator("sawtooth");
+    buzzVoice.freq(220);
+    buzzVoice.amp(0);
+    buzzVoice.start();
+
+    snoreVoice = new p5.Oscillator("sine");
+    snoreVoice.freq(70);
+    snoreVoice.amp(0);
+    snoreVoice.start();
+
+    roarVoice = new p5.Oscillator("sawtooth");
+    roarVoice.amp(0);
+    roarVoice.start();
+}
+
+/**
+ * Puts the trees and the berry bushes in the forest
+ */
+function setUpForest() {
+    // Same forest every time you play
+    randomSeed(11);
+
+    // Keep trying random spots until we have enough trees
+    while (trees.length < 90) {
+        const x = random(50, worldWidth - 50);
+        const y = random(mountainHeight + 90, worldHeight - 30);
+        if (spaceIsFree(x, y)) {
+            trees.push(createTree(x, y));
+        }
+    }
+
+    // A few trees have beehives in them
+    for (let i = 0; i < 5; i++) {
+        trees[i * 15].hive = true;
+    }
+
+    while (bushes.length < 18) {
+        const x = random(80, worldWidth - 80);
+        const y = random(mountainHeight + 140, worldHeight - 40);
+        if (spaceIsFree(x, y)) {
+            bushes.push(createBush(x, y));
+        }
+    }
+    // Two red bushes right where you wake up, so you learn how eating works
+    const firstBush = createBush(1080, 1480);
+    firstBush.blue = false;
+    bushes.push(firstBush);
+    const secondBush = createBush(1330, 1560);
+    secondBush.blue = false;
+    bushes.push(secondBush);
+
+    // The three cubs. One is up by the top of the river, one is stuck up
+    // a tree (swipe the tree to get it down), and one wandered right
+    // into a rival bear's patch
+    cubs.push(createCub(river.x - 50, mountainHeight + 90));
+    const cubTree = closestTree(380, 620);
+    cubTree.hive = false;
+    const treeCub = createCub(cubTree.x, cubTree.y);
+    treeCub.tree = cubTree;
+    cubs.push(treeCub);
+    cubs.push(createCub(560, 980));
+
+    // Dark bushes with eyes in them, out at the edges of the map
+    const watcherSpots = [[70, 820], [2330, 1620], [90, 1700], [1650, 1750], [2330, 420]];
+    for (let i = 0; i < watcherSpots.length; i++) {
+        const watcher = {
+            x: watcherSpots[i][0],
+            y: watcherSpots[i][1],
+            // 0 is watching, 1 is completely hidden
+            hidden: 0
+        };
+        watchers.push(watcher);
+    }
+
+    // Rival bears, each guarding their own patch
+    rivals.push(createRival(900, 1250));
+    rivals.push(createRival(1600, 700));
+    rivals.push(createRival(450, 900));
+}
+
+/**
+ * Returns true if there's room for a tree or bush at this spot
+ * (not in the river, not in front of the cave, not on top of anything else)
+ */
+function spaceIsFree(x, y) {
+    if (x > river.x - 80 && x < river.x + river.width + 80) {
+        return false;
+    }
+    if (dist(x, y, cave.x, cave.y + 120) < 300) {
+        return false;
+    }
+    if (dist(x, y, bear.x, bear.y) < 150) {
+        return false;
+    }
+    for (let i = 0; i < trees.length; i++) {
+        if (dist(x, y, trees[i].x, trees[i].y) < 90) {
+            return false;
+        }
+    }
+    for (let i = 0; i < bushes.length; i++) {
+        if (dist(x, y, bushes[i].x, bushes[i].y) < 90) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Returns a new tree with its own autumn colour
+ */
+function createTree(x, y) {
+    const tree = {
+        x: x,
+        y: y,
+        size: random(0.85, 1.3),
+        hive: false,
+        // Wobbles when you swipe it
+        shake: 0,
+        leaves: random(["#d9822b", "#c4452c", "#e2b23a", "#b5552d"])
+    };
+    return tree;
+}
+
+/**
+ * Returns a new bush full of berries (same idea as Berry Season).
+ * About one bush in five is a blue berry bush.
+ */
+function createBush(x, y) {
+    const bush = {
+        x: x,
+        y: y,
+        berries: [],
+        growTimer: 0,
+        blue: random() < 0.2,
+        // So he only complains about blue berries once in a while
+        complainTimer: 0
+    };
+    for (let i = 0; i < 6; i++) {
+        bush.berries.push(createBerry());
+    }
+    return bush;
+}
+
+/**
+ * Returns a new lost cub
+ */
+function createCub(x, y) {
+    const cub = {
+        x: x,
+        y: y,
+        found: false,
+        // The tree it's stuck in (undefined if it's on the ground)
+        tree: undefined,
+        // Counts down while it's falling out of a tree
+        falling: 0,
+        facing: 1,
+        walk: 0
+    };
+    return cub;
+}
+
+/**
+ * Returns the tree closest to the spot passed in
+ */
+function closestTree(x, y) {
+    let closest = trees[0];
+    for (let i = 1; i < trees.length; i++) {
+        if (dist(x, y, trees[i].x, trees[i].y) < dist(x, y, closest.x, closest.y)) {
+            closest = trees[i];
+        }
+    }
+    return closest;
+}
+
+/**
+ * Returns a new rival bear guarding the spot passed in
+ */
+function createRival(x, y) {
+    const rival = {
+        x: x,
+        y: y,
+        // Where his patch is, he wanders around it
+        homeX: x,
+        homeY: y,
+        health: 60,
+        // "wander", "chase", "windup", "lunge", "rest" or "beaten"
+        state: "wander",
+        // Counts down, used differently in each state
+        timer: 0,
+        // Where he's walking to (or lunging at)
+        targetX: x,
+        targetY: y,
+        facing: 1,
+        walk: 0,
+        hurtTimer: 0,
+        // Goes from 1 to 0 when he runs off
+        fade: 1
+    };
+    return rival;
+}
+
+/**
+ * Returns a berry at a random spot on a bush.
+ * Lucky Catch: 1 in 30 berries is golden.
+ */
+function createBerry() {
+    const berry = {
+        offsetX: random(-22, 22),
+        offsetY: random(-28, -6),
+        golden: random() < 1 / 30
+    };
+    return berry;
+}
+
+/**
+ * Moves the bear and the camera, then draws the world from the camera's point of view
+ */
+function draw() {
+    // If a hit just landed, skip updating for a few frames (but keep drawing)
+    if (freezeFrames > 0) {
+        freezeFrames -= 1;
+    }
+    else if (state === "play") {
+        updateGame();
+    }
+    updateSound();
+    // Shakes calm down over time
+    shakeAmount *= 0.88;
+
+    drawWorld();
+    if (state === "title") {
+        drawTitle();
+    }
+    else {
+        drawHud();
+    }
+    if (state === "dead") {
+        drawDead();
+    }
+}
+
+/**
+ * Updates everything in the forest for one frame
+ */
+function updateGame() {
+    moveBear();
+    moveCamera();
+    eatBerries();
+    for (let i = 0; i < bushes.length; i++) {
+        growBerries(bushes[i]);
+    }
+    for (let i = 0; i < rivals.length; i++) {
+        updateRival(rivals[i]);
+    }
+    for (let i = 0; i < trees.length; i++) {
+        trees[i].shake = max(trees[i].shake - 1, 0);
+    }
+    updateCubs();
+    updateOldBear();
+    updateWatchers();
+    updateBees();
+    updateSalmon();
+    updateFloatingTexts();
+}
+
+/**
+ * Draws the whole forest from the camera's point of view
+ */
+function drawWorld() {
+    background("#97853f");
+
+    // Everything in here is drawn in world positions, and translate()
+    // slides the whole world so the camera's spot is at the top left.
+    // The random bit is the screen shake.
+    push();
+    translate(-cameraX + random(-shakeAmount, shakeAmount), -cameraY + random(-shakeAmount, shakeAmount));
+    drawGround();
+    drawRiver();
+    drawMountain();
+    drawForest();
+    drawSalmon();
+    drawBees();
+    drawSwipe();
+    drawFloatingTexts();
+    pop();
+}
+
+/**
+ * Moves the bear with WASD or the arrow keys
+ * (p5 2 wants letters like "a" in keyIsDown, not numbers like 65)
+ */
+function moveBear() {
+    // Fatter bears are a little slower
+    let speed = 3.8 - bear.fat * 0.01;
+    // Water slows you down
+    if (inRiver(bear.x)) {
+        speed = speed * 0.6;
+    }
+    // So does swiping
+    if (bear.swipeTimer > 0) {
+        speed = speed * 0.4;
+    }
+
+    bear.moving = false;
+    if (keyIsDown("a") || keyIsDown(LEFT_ARROW)) {
+        bear.x -= speed;
+        bear.facing = -1;
+        bear.moving = true;
+    }
+    if (keyIsDown("d") || keyIsDown(RIGHT_ARROW)) {
+        bear.x += speed;
+        bear.facing = 1;
+        bear.moving = true;
+    }
+    if (keyIsDown("w") || keyIsDown(UP_ARROW)) {
+        bear.y -= speed;
+        bear.moving = true;
+    }
+    if (keyIsDown("s") || keyIsDown(DOWN_ARROW)) {
+        bear.y += speed;
+        bear.moving = true;
+    }
+    if (bear.moving) {
+        bear.walk += 0.22;
+    }
+
+    bear.swipeTimer = max(bear.swipeTimer - 1, 0);
+    bear.roarTimer = max(bear.roarTimer - 1, 0);
+    bear.hurtTimer = max(bear.hurtTimer - 1, 0);
+    // Slowly heal over time
+    bear.health = min(bear.health + 0.02, bear.maxHealth);
+
+    // Bump into tree trunks instead of walking through them
+    for (let i = 0; i < trees.length; i++) {
+        pushAway(bear, trees[i].x, trees[i].y, 30);
+    }
+    // And the Old Bear (he's big, and he's not moving)
+    pushAway(bear, oldBear.x, oldBear.y, 85);
+
+    // Stay inside the world, and out of the mountain
+    bear.x = constrain(bear.x, 30, worldWidth - 30);
+    bear.y = constrain(bear.y, mountainHeight + 50, worldHeight - 20);
+}
+
+/**
+ * Keeps the bear in the middle of the screen, but stops at the
+ * edges of the world so you never see past them
+ */
+function moveCamera() {
+    cameraX = constrain(bear.x - width / 2, 0, worldWidth - width);
+    cameraY = constrain(bear.y - height / 2, 0, worldHeight - height);
+}
+
+/**
+ * Pushes the thing passed in out of a circle, so it can't walk through stuff.
+ * It finds the direction from the middle of the circle to the thing,
+ * and puts the thing on the edge of the circle in that direction.
+ */
+function pushAway(thing, x, y, radius) {
+    const d = dist(thing.x, thing.y, x, y);
+    if (d < radius && d > 0) {
+        thing.x = x + (thing.x - x) / d * radius;
+        thing.y = y + (thing.y - y) / d * radius;
+    }
+}
+
+/**
+ * Swipes in front of the bear and hurts any rival that's close enough
+ */
+function swipe() {
+    // Can't swipe again until the last swipe is done
+    if (bear.swipeTimer > 0) {
+        return;
+    }
+    bear.swipeTimer = 18;
+
+    // Fatter bears hit harder and reach further
+    const damage = 10 + bear.fat * 0.15;
+    const reach = 90 + bear.fat * 0.3;
+
+    for (let i = 0; i < rivals.length; i++) {
+        const rival = rivals[i];
+        if (rival.state !== "beaten" && inSwipe(rival, reach)) {
+            rival.health -= damage;
+            rival.hurtTimer = 10;
+            // Getting hit interrupts whatever he was doing
+            rival.state = "rest";
+            rival.timer = 25;
+            knockBack(rival, bear.x, bear.y, 40);
+            landHit(rival.x, rival.y, damage);
+        }
+    }
+
+    // Poking the Old Bear doesn't hurt him, it just annoys him
+    if (dist(bear.x, bear.y, oldBear.x, oldBear.y) < 170) {
+        pokeOldBear();
+    }
+
+    // Swiping a tree shakes it. If it has a hive: honey, and bees
+    for (let i = 0; i < trees.length; i++) {
+        const tree = trees[i];
+        if (inSwipe(tree, reach)) {
+            tree.shake = 16;
+            shakeCubOut(tree);
+            if (tree.hive) {
+                tree.hive = false;
+                feed(8);
+                bear.health = min(bear.health + 40, bear.maxHealth);
+                addText("HONEY!", tree.x, tree.y - 150, "#ffd23f");
+                addText("...BEES?!", bear.x, bear.y - 110, "#ffffff");
+                bees.active = true;
+                bees.x = tree.x + 30;
+                bees.y = tree.y - 70;
+                bees.timer = 0;
+            }
+        }
+    }
+
+    // Swipe a salmon while it's in the air to catch it
+    for (let i = salmon.length - 1; i >= 0; i--) {
+        const fish = salmon[i];
+        if (fish.height > 15 && dist(bear.x, bear.y - 30, fish.x, fish.y - fish.height) < reach) {
+            salmon.splice(i, 1);
+            feed(6);
+            addText("+ salmon", fish.x, fish.y - 100, "#ffc2b0");
+            playBerryNote(notes[6]);
+        }
+    }
+}
+
+/**
+ * The Old Bear mumbles in his sleep when you're close. The first
+ * time you find him, you get a hint about what he is.
+ */
+function updateOldBear() {
+    oldBear.stir = max(oldBear.stir - 1, 0);
+    const d = dist(bear.x, bear.y, oldBear.x, oldBear.y);
+
+    if (d < 260 && !oldBear.met) {
+        oldBear.met = true;
+        addText("Something big is sleeping in there.", bear.x, bear.y - 130, "#ffffff");
+    }
+    if (d < 260 && frameCount % 200 === 0) {
+        addText(random(["zzz...", "zzz... come back when it snows", "mmf... my cave..."]), oldBear.x, oldBear.y - 170, "#e8dccb");
+    }
+    // If you stop poking him for a while, he forgets about it
+    if (oldBear.stir === 0 && frameCount % 120 === 0) {
+        oldBear.pokes = 0;
+    }
+}
+
+/**
+ * Swiping the Old Bear: he wriggles, and if you keep doing it
+ * he gets grumpy (but he still won't wake up)
+ */
+function pokeOldBear() {
+    oldBear.pokes += 1;
+    oldBear.stir = 20;
+    grumble();
+    if (oldBear.pokes === 5) {
+        addText("...five more minutes.", oldBear.x, oldBear.y - 190, "#ffffff");
+        shakeAmount = 6;
+    }
+    else if (oldBear.pokes === 12) {
+        addText("I SAID FIVE MORE MINUTES.", oldBear.x, oldBear.y - 190, "#ff9b6a");
+        shakeAmount = 16;
+        knockBack(bear, oldBear.x, oldBear.y, 80);
+        oldBear.pokes = 0;
+    }
+}
+
+/**
+ * The eyes sink back into the dark when you get close,
+ * and slowly come back out when you leave
+ */
+function updateWatchers() {
+    for (let i = 0; i < watchers.length; i++) {
+        const watcher = watchers[i];
+        if (dist(bear.x, bear.y, watcher.x, watcher.y) < 280) {
+            watcher.hidden = min(watcher.hidden + 0.05, 1);
+        }
+        else {
+            watcher.hidden = max(watcher.hidden - 0.005, 0);
+        }
+    }
+}
+
+/**
+ * If there's a cub stuck in the tree passed in, it falls out
+ */
+function shakeCubOut(tree) {
+    for (let i = 0; i < cubs.length; i++) {
+        const cub = cubs[i];
+        if (cub.tree === tree) {
+            cub.tree = undefined;
+            cub.x = tree.x + 30;
+            cub.y = tree.y + 15;
+            cub.falling = 30;
+            addText("something fell out!", tree.x, tree.y - 150, "#ffffff");
+        }
+    }
+}
+
+/**
+ * Lost cubs call out when you're close. Found cubs follow you in a
+ * line, each one following the one in front (same as Cubs Parade).
+ */
+function updateCubs() {
+    let leader = bear;
+    for (let i = 0; i < cubs.length; i++) {
+        const cub = cubs[i];
+        cub.falling = max(cub.falling - 1, 0);
+        const d = dist(bear.x, bear.y, cub.x, cub.y);
+
+        if (!cub.found) {
+            // Calls out every few seconds when you're kind of close
+            if (d < 350 && frameCount % 150 === i * 40) {
+                addText("mew?", cub.x, cub.y - 140, "#ffffff");
+                playBerryNote(1046.5);
+            }
+            // Walk up to it (once it's on the ground) to find it
+            if (d < 70 && cub.tree === undefined && cub.falling === 0) {
+                cub.found = true;
+                cubsFound += 1;
+                addText("found a cub!", cub.x, cub.y - 70, "#ffffff");
+                noteQueue = [783.99, 1046.5];
+            }
+            continue;
+        }
+
+        // Follow the leader, but keep a little gap
+        if (dist(cub.x, cub.y, leader.x, leader.y) > 45) {
+            cub.x += (leader.x - cub.x) * 0.1;
+            cub.y += (leader.y - cub.y) * 0.1;
+            cub.walk += 0.3;
+        }
+        if (leader.x > cub.x) {
+            cub.facing = 1;
+        }
+        else {
+            cub.facing = -1;
+        }
+        // The next found cub follows this one
+        leader = cub;
+    }
+}
+
+/**
+ * The bees chase you and sting you until you jump in the river
+ */
+function updateBees() {
+    if (!bees.active) {
+        return;
+    }
+    // A little faster than you walk when you're fat, so you can't just outrun them
+    walkTowards(bees, bear.x, bear.y - 40, 2.8);
+    bees.timer += 1;
+
+    // Sting every 40 frames while they're on you
+    if (dist(bees.x, bees.y, bear.x, bear.y - 40) < 45 && bees.timer % 40 === 0) {
+        bear.health -= 4;
+        addText("-4", bear.x, bear.y - 100, "#ffd23f");
+        if (bear.health <= 0) {
+            bear.health = 0;
+            state = "dead";
+        }
+    }
+
+    if (inRiver(bear.x)) {
+        bees.active = false;
+        addText("the bees give up", bear.x, bear.y - 120, "#cfeefc");
+    }
+}
+
+/**
+ * Salmon jump up out of the river near the camera, fly in an arc
+ * and splash back down
+ */
+function updateSalmon() {
+    // Every so often, if the river's on screen, a new one jumps
+    const riverOnScreen = river.x < cameraX + width && river.x + river.width > cameraX;
+    if (riverOnScreen && frameCount % 50 === 0 && salmon.length < 4) {
+        const fish = {
+            x: random(river.x + 40, river.x + river.width - 40),
+            y: random(cameraY + 100, cameraY + height - 50),
+            height: 0,
+            timer: 0,
+            direction: random([-1, 1])
+        };
+        salmon.push(fish);
+    }
+    for (let i = salmon.length - 1; i >= 0; i--) {
+        const fish = salmon[i];
+        fish.timer += 1;
+        // sin goes up then back down over 60 frames: a nice jump arc
+        fish.height = sin(fish.timer / 60 * PI) * 80;
+        fish.x += fish.direction * 0.6;
+        // Swimming upstream
+        fish.y -= 1;
+        if (fish.timer >= 60) {
+            salmon.splice(i, 1);
+        }
+    }
+}
+
+/**
+ * Roaring shoves nearby rivals back and scares the bees off.
+ * You have to wait a few seconds before you can do it again.
+ */
+function roar() {
+    if (bear.roarTimer > 0) {
+        return;
+    }
+    bear.roarTimer = 240;
+    shakeAmount = 15;
+    addText("ROAR", bear.x, bear.y - 110, "#fff3c4");
+
+    // A low growl that slides down
+    roarVoice.freq(120);
+    roarVoice.freq(55, 0.6);
+    roarVoice.amp(0.25, 0.05);
+    roarSoundTimer = 40;
+
+    for (let i = 0; i < rivals.length; i++) {
+        const rival = rivals[i];
+        if (rival.state !== "beaten" && dist(bear.x, bear.y, rival.x, rival.y) < 250) {
+            knockBack(rival, bear.x, bear.y, 80);
+            rival.state = "rest";
+            rival.timer = 60;
+        }
+    }
+    if (bees.active && dist(bear.x, bear.y, bees.x, bees.y) < 250) {
+        bees.active = false;
+        addText("bzz...!", bees.x, bees.y - 30, "#ffd23f");
+    }
+}
+
+/**
+ * Returns true if the thing passed in is close enough to the bear
+ * and on the side he's facing
+ */
+function inSwipe(thing, reach) {
+    const d = dist(bear.x, bear.y, thing.x, thing.y);
+    // (thing.x - bear.x) is positive if it's to the right. Times facing,
+    // it's positive if it's in front of him, whichever way he faces
+    const inFront = (thing.x - bear.x) * bear.facing > -20;
+    return d < reach && inFront;
+}
+
+/**
+ * Freezes the game for a moment, shakes the screen, thumps,
+ * and shows the damage number
+ */
+function landHit(x, y, damage) {
+    freezeFrames = 4;
+    shakeAmount = max(shakeAmount, 7);
+    playHit(90);
+    addText(round(damage), x, y - 80, "#fff1c9");
+}
+
+/**
+ * Pushes the thing passed in away from a point
+ */
+function knockBack(thing, fromX, fromY, amount) {
+    const d = dist(thing.x, thing.y, fromX, fromY);
+    if (d > 0) {
+        thing.x += (thing.x - fromX) / d * amount;
+        thing.y += (thing.y - fromY) / d * amount;
+    }
+}
+
+/**
+ * Hurts the player, unless they were just hurt
+ */
+function hurtBear(damage, fromX, fromY) {
+    if (bear.hurtTimer > 0) {
+        return;
+    }
+    bear.health -= damage;
+    bear.hurtTimer = 45;
+    knockBack(bear, fromX, fromY, 50);
+    freezeFrames = 6;
+    shakeAmount = 12;
+    playHit(60);
+    addText("-" + damage, bear.x, bear.y - 100, "#ff7a66");
+
+    if (bear.health <= 0) {
+        bear.health = 0;
+        state = "dead";
+    }
+}
+
+/**
+ * Runs one frame of a rival bear. Rivals wander around their patch,
+ * chase you if you get close, wind up (they flash red) and then lunge.
+ */
+function updateRival(rival) {
+    rival.hurtTimer = max(rival.hurtTimer - 1, 0);
+    rival.timer -= 1;
+    const d = dist(rival.x, rival.y, bear.x, bear.y);
+
+    if (rival.state === "beaten") {
+        // Runs away and fades out
+        rival.x += rival.facing * 2;
+        rival.walk += 0.3;
+        rival.fade = max(rival.fade - 0.01, 0);
+        return;
+    }
+
+    if (rival.state === "wander") {
+        // Every so often, pick a new spot near home to walk to
+        if (rival.timer <= 0) {
+            rival.targetX = rival.homeX + random(-200, 200);
+            rival.targetY = rival.homeY + random(-150, 150);
+            rival.timer = random(90, 180);
+        }
+        walkTowards(rival, rival.targetX, rival.targetY, 0.8);
+        if (d < 280) {
+            rival.state = "chase";
+            addText("!", rival.x, rival.y - 90, "#ffd166");
+        }
+    }
+    else if (rival.state === "chase") {
+        walkTowards(rival, bear.x, bear.y, 2.2);
+        if (d < 100) {
+            // Close enough: wind up, and remember where you were
+            rival.state = "windup";
+            rival.timer = 35;
+            rival.targetX = bear.x;
+            rival.targetY = bear.y;
+        }
+        // Gives up if you run far enough
+        if (d > 600) {
+            rival.state = "wander";
+        }
+    }
+    else if (rival.state === "windup") {
+        if (rival.timer <= 0) {
+            rival.state = "lunge";
+            rival.timer = 12;
+        }
+    }
+    else if (rival.state === "lunge") {
+        // Lunges at where you WERE, so you can dodge by moving
+        walkTowards(rival, rival.targetX, rival.targetY, 7);
+        if (d < 75) {
+            hurtBear(12, rival.x, rival.y);
+        }
+        if (rival.timer <= 0) {
+            rival.state = "rest";
+            rival.timer = 50;
+        }
+    }
+    else if (rival.state === "rest") {
+        if (rival.timer <= 0) {
+            rival.state = "chase";
+        }
+    }
+
+    for (let i = 0; i < trees.length; i++) {
+        pushAway(rival, trees[i].x, trees[i].y, 30);
+    }
+
+    if (rival.health <= 0) {
+        rival.state = "beaten";
+        // Run away from the bear
+        if (rival.x > bear.x) {
+            rival.facing = 1;
+        }
+        else {
+            rival.facing = -1;
+        }
+        feed(6);
+        shakeAmount = 10;
+        addText("it backs off", rival.x, rival.y - 100, "#ffffff");
+    }
+}
+
+/**
+ * Moves the thing passed in towards a point at the speed passed in.
+ * Dividing by the distance makes the step the same size in every
+ * direction, then multiplying by speed sets how big it is.
+ */
+function walkTowards(thing, x, y, speed) {
+    const dx = x - thing.x;
+    const dy = y - thing.y;
+    const d = dist(0, 0, dx, dy);
+    if (d > speed) {
+        thing.x += dx / d * speed;
+        thing.y += dy / d * speed;
+        thing.walk += speed * 0.08;
+        if (dx > 0) {
+            thing.facing = 1;
+        }
+        else {
+            thing.facing = -1;
+        }
+    }
+}
+
+/**
+ * After dying you get back up where you started, full health
+ */
+function getBackUp() {
+    bear.health = bear.maxHealth;
+    bear.hurtTimer = 90;
+    bear.x = 1200;
+    bear.y = 1500;
+    bees.active = false;
+    state = "play";
+}
+
+/**
+ * Eats a berry every few frames when the bear is standing at a bush.
+ * Blue berries: no thanks.
+ */
+function eatBerries() {
+    for (let i = 0; i < bushes.length; i++) {
+        const bush = bushes[i];
+        bush.complainTimer = max(bush.complainTimer - 1, 0);
+        const close = dist(bear.x, bear.y, bush.x, bush.y) < 60;
+
+        if (close && bush.blue) {
+            if (bush.complainTimer === 0) {
+                grumble();
+                addText(random(["ew. not those.", "blue? no.", "I'm not THAT hungry."]), bear.x, bear.y - 100, "#cfd8ff");
+                bush.complainTimer = 180;
+            }
+        }
+        else if (close && bush.berries.length > 0 && frameCount % 8 === 0) {
+            const berry = bush.berries.pop();
+            berriesEaten += 1;
+            if (berry.golden) {
+                feed(15);
+                addText("GOLDEN BERRY!", bear.x, bear.y - 110, "#ffd23f");
+                // A happy jingle going up the scale
+                noteQueue = [523.25, 587.33, 659.25, 783.99, 1046.5];
+            }
+            else {
+                feed(2);
+                playBerryNote(notes[noteIndex]);
+                // Next berry plays the next note, and wraps back to the start
+                noteIndex = (noteIndex + 1) % notes.length;
+            }
+        }
+    }
+}
+
+/**
+ * Plays a note on the berry voice: quickly turn it up, then
+ * updateSound() turns it back down when the timer runs out
+ */
+function playBerryNote(frequency) {
+    berryVoice.freq(frequency);
+    berryVoice.amp(0.25, 0.02);
+    berryNoteTimer = 6;
+}
+
+/**
+ * A short deep thump, for hits. Lower numbers are deeper.
+ */
+function playHit(frequency) {
+    hitVoice.freq(frequency);
+    hitVoice.amp(0.6, 0.01);
+    hitTimer = 5;
+}
+
+/**
+ * A low "hmph" for when he doesn't like something
+ */
+function grumble() {
+    grumbleVoice.amp(0.35, 0.05);
+    grumbleTimer = 14;
+}
+
+/**
+ * Fades notes out when their timers run out, and plays the next
+ * note in the queue if there is one
+ */
+function updateSound() {
+    if (berryNoteTimer > 0) {
+        berryNoteTimer -= 1;
+        if (berryNoteTimer === 0) {
+            berryVoice.amp(0, 0.15);
+        }
+    }
+    // Next note in the jingle (only once the last one is done)
+    else if (noteQueue.length > 0) {
+        playBerryNote(noteQueue.shift());
+    }
+
+    // Snoring gets louder the closer you are, and goes in and out like breathing
+    const snoreDistance = dist(bear.x, bear.y, oldBear.x, oldBear.y);
+    const loudness = map(snoreDistance, 100, 500, 0.3, 0, true);
+    const breathing = (sin(frameCount * 0.04) + 1) / 2;
+    snoreVoice.freq(60 + breathing * 20);
+    snoreVoice.amp(loudness * breathing, 0.1);
+
+    // The buzz wobbles up and down while the bees are chasing you
+    if (bees.active) {
+        buzzVoice.freq(220 + sin(frameCount * 0.8) * 30);
+        buzzVoice.amp(0.06, 0.1);
+    }
+    else {
+        buzzVoice.amp(0, 0.3);
+    }
+
+    if (roarSoundTimer > 0) {
+        roarSoundTimer -= 1;
+        if (roarSoundTimer === 0) {
+            roarVoice.amp(0, 0.3);
+        }
+    }
+
+    if (hitTimer > 0) {
+        hitTimer -= 1;
+        if (hitTimer === 0) {
+            hitVoice.amp(0, 0.1);
+        }
+    }
+
+    if (grumbleTimer > 0) {
+        grumbleTimer -= 1;
+        if (grumbleTimer === 0) {
+            grumbleVoice.amp(0, 0.2);
+        }
+    }
+}
+
+/**
+ * Browsers only allow sound after you've pressed something,
+ * so the first key press turns the sound on
+ */
+function keyPressed() {
+    userStartAudio();
+
+    if (state === "title") {
+        state = "play";
+    }
+    else if (state === "play" && key === " ") {
+        swipe();
+    }
+    else if (state === "play" && (key === "r" || key === "R")) {
+        roar();
+    }
+    else if (state === "dead" && (key === "r" || key === "R")) {
+        getBackUp();
+    }
+
+    // Stops space and the arrow keys from scrolling the page
+    return false;
+}
+
+/**
+ * So does clicking
+ */
+function mousePressed() {
+    userStartAudio();
+    if (state === "title") {
+        state = "play";
+    }
+}
+
+/**
+ * Grows berries back slowly (same as Berry Season)
+ */
+function growBerries(bush) {
+    if (bush.berries.length < 6) {
+        bush.growTimer += 1;
+        if (bush.growTimer > 600) {
+            bush.berries.push(createBerry());
+            bush.growTimer = 0;
+        }
+    }
+}
+
+/**
+ * Makes the bear fatter, up to 100. More fat means more max health,
+ * and eating heals you a bit too.
+ */
+function feed(amount) {
+    bear.fat = min(bear.fat + amount, 100);
+    bear.maxHealth = 80 + bear.fat;
+    bear.health = min(bear.health + amount * 2, bear.maxHealth);
+}
+
+/**
+ * Adds a word that floats up from a spot and fades out
+ */
+function addText(words, x, y, colour) {
+    const floatingText = {
+        words: words,
+        x: x,
+        y: y,
+        colour: colour,
+        timer: 80
+    };
+    floatingTexts.push(floatingText);
+}
+
+/**
+ * Floats the texts up and removes them when they run out of time.
+ * Goes through the array backwards so removing one doesn't skip the next.
+ */
+function updateFloatingTexts() {
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        floatingTexts[i].y -= 0.7;
+        floatingTexts[i].timer -= 1;
+        if (floatingTexts[i].timer <= 0) {
+            floatingTexts.splice(i, 1);
+        }
+    }
+}
+
+/**
+ * Returns true if the x position passed in is in the river
+ */
+function inRiver(x) {
+    return x > river.x && x < river.x + river.width;
+}
+
+/**
+ * Draws the patches on the ground
+ */
+function drawGround() {
+    push();
+    noStroke();
+    for (let i = 0; i < patches.length; i++) {
+        fill(patches[i].colour);
+        ellipse(patches[i].x, patches[i].y, patches[i].size, patches[i].size * 0.55);
+    }
+    pop();
+}
+
+/**
+ * Draws the river with lines flowing down it
+ */
+function drawRiver() {
+    push();
+    noStroke();
+    // Sandy banks
+    fill("#b49c6c");
+    rect(river.x - 12, 0, river.width + 24, worldHeight);
+    // Water
+    fill("#3e7c99");
+    rect(river.x, 0, river.width, worldHeight);
+
+    // Flowing lines. Only the ones near the camera get drawn, the
+    // rest would be off screen anyway
+    stroke(255, 255, 255, 80);
+    strokeWeight(3);
+    for (let y = floor(cameraY / 70) * 70 - 70; y < cameraY + height + 70; y += 70) {
+        for (let lane = 0; lane < 3; lane++) {
+            const x = river.x + 40 + lane * 60;
+            const flowY = y + (frameCount * 1.5 + lane * 25) % 70;
+            line(x, flowY, x, flowY + 16);
+        }
+    }
+    pop();
+}
+
+/**
+ * Draws the mountain along the top of the map with the cave in it
+ */
+function drawMountain() {
+    push();
+    noStroke();
+    fill("#57504a");
+    rect(0, 0, worldWidth, mountainHeight);
+    // A bumpy bottom edge made of circles
+    for (let x = 0; x <= worldWidth; x += 60) {
+        circle(x, mountainHeight, 70 + (x % 7) * 6);
+    }
+    // The cave: a dark arch with a rocky rim
+    fill("#3d3732");
+    arc(cave.x, cave.y + 70, 300, 320, PI, TWO_PI);
+    fill("#120e0b");
+    arc(cave.x, cave.y + 70, 230, 260, PI, TWO_PI);
+    pop();
+}
+
+/**
+ * Draws the trees, bushes and the bear from the top of the world down,
+ * so nearer things overlap further things (same trick as Berry Season).
+ */
+function drawForest() {
+    let things = [];
+    for (let i = 0; i < trees.length; i++) {
+        things.push({ y: trees[i].y, type: "tree", thing: trees[i] });
+    }
+    for (let i = 0; i < bushes.length; i++) {
+        things.push({ y: bushes[i].y, type: "bush", thing: bushes[i] });
+    }
+    for (let i = 0; i < rivals.length; i++) {
+        things.push({ y: rivals[i].y, type: "rival", thing: rivals[i] });
+    }
+    things.push({ y: oldBear.y, type: "oldBear", thing: oldBear });
+    for (let i = 0; i < watchers.length; i++) {
+        things.push({ y: watchers[i].y, type: "watcher", thing: watchers[i] });
+    }
+    for (let i = 0; i < cubs.length; i++) {
+        // A cub in a tree gets drawn just after its tree, so it's on top of it
+        let cubY = cubs[i].y;
+        if (cubs[i].tree !== undefined) {
+            cubY = cubs[i].tree.y + 1;
+        }
+        things.push({ y: cubY, type: "cub", thing: cubs[i] });
+    }
+    // No bear on the title screen, just the forest
+    if (state !== "title") {
+        things.push({ y: bear.y, type: "bear", thing: bear });
+    }
+
+    things.sort(function (a, b) {
+        return a.y - b.y;
+    });
+
+    for (let i = 0; i < things.length; i++) {
+        const item = things[i];
+        // Only bother drawing things that are on screen
+        if (onScreen(item.thing.x, item.thing.y)) {
+            if (item.type === "tree") {
+                drawTree(item.thing);
+            }
+            else if (item.type === "bush") {
+                drawBush(item.thing);
+            }
+            else if (item.type === "rival") {
+                drawRival(item.thing);
+            }
+            else if (item.type === "cub") {
+                drawCub(item.thing);
+            }
+            else if (item.type === "oldBear") {
+                drawOldBear();
+            }
+            else if (item.type === "watcher") {
+                drawWatcher(item.thing);
+            }
+            else if (item.type === "bear") {
+                drawPlayer();
+            }
+        }
+    }
+}
+
+/**
+ * Returns true if a spot in the world is on screen (with some extra room
+ * so tall trees don't pop in and out at the edges)
+ */
+function onScreen(x, y) {
+    return x > cameraX - 150 && x < cameraX + width + 150 && y > cameraY - 50 && y < cameraY + height + 200;
+}
+
+/**
+ * Draws a tree: shadow, trunk with a lighter edge, and three layers of leaves
+ */
+function drawTree(tree) {
+    const s = tree.size;
+    // Shakes side to side when swiped, less and less as shake runs out
+    const wobble = sin(tree.shake) * tree.shake * 0.6;
+    push();
+    noStroke();
+    // Shadow
+    fill(0, 0, 0, 45);
+    ellipse(tree.x + 12 * s, tree.y, 76 * s, 20 * s);
+    // Trunk
+    fill("#4a3424");
+    rect(tree.x - 7 * s, tree.y - 56 * s, 14 * s, 58 * s, 4);
+    fill("#5e4430");
+    rect(tree.x - 7 * s, tree.y - 56 * s, 5 * s, 58 * s, 4);
+    // Leaves: a dark layer, the main layer, and a highlight
+    const leaves = color(tree.leaves);
+    fill(lerpColor(leaves, color(0), 0.25));
+    ellipse(tree.x - 18 * s + wobble, tree.y - 66 * s, 58 * s, 52 * s);
+    ellipse(tree.x + 18 * s + wobble, tree.y - 64 * s, 56 * s, 50 * s);
+    fill(leaves);
+    ellipse(tree.x + wobble, tree.y - 90 * s, 68 * s, 60 * s);
+    fill(lerpColor(leaves, color(255, 240, 200), 0.25));
+    ellipse(tree.x - 10 * s + wobble, tree.y - 100 * s, 30 * s, 20 * s);
+
+    if (tree.hive) {
+        // The hive hangs off the side, with a few bees buzzing around it
+        const hiveX = tree.x + 28 * s + wobble;
+        const hiveY = tree.y - 50 * s;
+        fill("#c98a2a");
+        ellipse(hiveX, hiveY, 24, 30);
+        fill("#e3a93c");
+        ellipse(hiveX, hiveY - 6, 20, 7);
+        ellipse(hiveX, hiveY + 4, 22, 7);
+        fill("#3a2810");
+        circle(hiveX, hiveY + 9, 5);
+        fill("#ffd23f");
+        for (let i = 0; i < 3; i++) {
+            circle(hiveX + sin(frameCount * 0.2 + i * 2) * 16, hiveY + cos(frameCount * 0.17 + i) * 12, 3);
+        }
+    }
+    pop();
+}
+
+/**
+ * Draws the bees as a little buzzing cloud. Each bee moves in its own
+ * circle-ish path using sin and cos with different numbers.
+ */
+function drawBees() {
+    if (!bees.active) {
+        return;
+    }
+    push();
+    noStroke();
+    for (let i = 0; i < 10; i++) {
+        const beeX = bees.x + sin(frameCount * 0.3 + i * 1.7) * 22;
+        const beeY = bees.y + cos(frameCount * 0.27 + i * 2.3) * 16;
+        fill("#ffd23f");
+        ellipse(beeX, beeY, 7, 5);
+        fill(30, 20, 0);
+        rect(beeX - 1, beeY - 2.5, 2, 5);
+        fill(255, 255, 255, 150);
+        ellipse(beeX - 1, beeY - 4, 4, 3);
+    }
+    pop();
+}
+
+/**
+ * Draws the salmon in the air, with a shadow on the water below them
+ */
+function drawSalmon() {
+    push();
+    noStroke();
+    for (let i = 0; i < salmon.length; i++) {
+        const fish = salmon[i];
+        // Shadow on the water
+        fill(0, 0, 0, 40);
+        ellipse(fish.x, fish.y, 30, 7);
+        // The fish, tilting up on the way up and down on the way down
+        push();
+        translate(fish.x, fish.y - fish.height);
+        if (fish.timer < 30) {
+            rotate(-0.5 * fish.direction);
+        }
+        else {
+            rotate(0.5 * fish.direction);
+        }
+        scale(fish.direction, 1);
+        fill("#d9786a");
+        ellipse(0, 0, 40, 15);
+        fill("#f0a593");
+        ellipse(2, 3, 30, 6);
+        fill("#b75a50");
+        triangle(-18, 0, -30, -9, -30, 9);
+        fill(20);
+        circle(12, -2, 3);
+        pop();
+    }
+    pop();
+}
+
+/**
+ * Draws a bush and its berries (red, blue or golden)
+ */
+function drawBush(bush) {
+    push();
+    noStroke();
+    fill(0, 0, 0, 45);
+    ellipse(bush.x + 5, bush.y, 76, 18);
+    fill("#355a2a");
+    ellipse(bush.x - 17, bush.y - 15, 42, 34);
+    ellipse(bush.x + 17, bush.y - 15, 42, 34);
+    fill("#3f6b31");
+    ellipse(bush.x, bush.y - 25, 52, 42);
+    for (let i = 0; i < bush.berries.length; i++) {
+        const berry = bush.berries[i];
+        if (berry.golden) {
+            // Golden berries are bigger and glow
+            fill(255, 220, 80, 90);
+            circle(bush.x + berry.offsetX, bush.y + berry.offsetY, 20);
+            fill("#ffd23f");
+            circle(bush.x + berry.offsetX, bush.y + berry.offsetY, 12);
+        }
+        else if (bush.blue) {
+            fill("#4b5fc9");
+            circle(bush.x + berry.offsetX, bush.y + berry.offsetY, 9);
+        }
+        else {
+            fill("#c0283b");
+            circle(bush.x + berry.offsetX, bush.y + berry.offsetY, 9);
+        }
+        // A tiny shine on every berry
+        fill(255, 255, 255, 150);
+        circle(bush.x + berry.offsetX - 2, bush.y + berry.offsetY - 2, 3);
+    }
+    pop();
+}
+
+/**
+ * Draws the player. He flickers for a bit after getting hurt.
+ */
+function drawPlayer() {
+    if (bear.hurtTimer > 0 && frameCount % 8 < 4) {
+        return;
+    }
+    const size = 1 + bear.fat / 100 * 0.4;
+    drawBear(bear.x, bear.y, size, bear.facing, bear.walk, bear.fur, { breathing: !bear.moving });
+}
+
+/**
+ * Draws a rival: flashes white when hit, red while winding up,
+ * and shows a health bar once he's hurt
+ */
+function drawRival(rival) {
+    let flash = undefined;
+    if (rival.hurtTimer > 0) {
+        flash = color(255, 255, 255, 170);
+    }
+    else if (rival.state === "windup") {
+        flash = color(255, 60, 40, 100 + sin(frameCount * 0.8) * 70);
+    }
+    drawBear(rival.x, rival.y, 1.15, rival.facing, rival.walk, "#5b4d43", { flash: flash, fade: rival.fade });
+
+    if (rival.state !== "beaten" && rival.health < 60) {
+        push();
+        noStroke();
+        fill(0, 0, 0, 140);
+        rect(rival.x - 30, rival.y - 100, 60, 7, 3);
+        fill("#e0533d");
+        rect(rival.x - 30, rival.y - 100, 60 * rival.health / 60, 7, 3);
+        pop();
+    }
+}
+
+/**
+ * Draws the Old Bear: huge, dark and grey around the nose, sitting
+ * asleep in front of the cave with z's floating up. He wriggles
+ * when you poke him.
+ */
+function drawOldBear() {
+    const wriggle = sin(oldBear.stir * 1.5) * oldBear.stir * 0.3;
+    drawBear(oldBear.x + wriggle, oldBear.y, 2.2, 1, 0, "#4b3d33", { sleeping: true, sitting: true });
+
+    push();
+    fill(245, 240, 230, 200);
+    textAlign(CENTER, CENTER);
+    for (let i = 0; i < 3; i++) {
+        // Each z floats up and gets bigger, then starts again
+        const rise = (frameCount * 0.6 + i * 40) % 120;
+        textSize(14 + rise * 0.12);
+        text("z", oldBear.x + 60 + rise * 0.4, oldBear.y - 130 - rise * 0.5);
+    }
+    pop();
+}
+
+/**
+ * Draws a dark bush with two glowing eyes in it. The eyes shrink
+ * and fade as they hide.
+ */
+function drawWatcher(watcher) {
+    push();
+    noStroke();
+    fill(0, 0, 0, 50);
+    ellipse(watcher.x + 6, watcher.y, 110, 24);
+    fill("#1f2a1a");
+    ellipse(watcher.x - 24, watcher.y - 22, 64, 50);
+    ellipse(watcher.x + 24, watcher.y - 22, 64, 50);
+    fill("#26331f");
+    ellipse(watcher.x, watcher.y - 38, 76, 62);
+
+    // Eyes: blink every so often, and get smaller as they hide
+    const blinking = frameCount % 220 < 8;
+    if (watcher.hidden < 1 && !blinking) {
+        const eyeSize = 9 * (1 - watcher.hidden);
+        fill(255, 230, 120, 255 * (1 - watcher.hidden));
+        ellipse(watcher.x - 11, watcher.y - 38, eyeSize, eyeSize * 0.7);
+        ellipse(watcher.x + 11, watcher.y - 38, eyeSize, eyeSize * 0.7);
+    }
+    pop();
+}
+
+/**
+ * Draws a cub. A cub in a tree sits on a branch (and wobbles with it).
+ * A cub falling out of a tree drops from up high.
+ */
+function drawCub(cub) {
+    if (cub.tree !== undefined) {
+        const tree = cub.tree;
+        const wobble = sin(tree.shake) * tree.shake * 0.6;
+        drawBear(tree.x - 26 * tree.size + wobble, tree.y - 70 * tree.size, 0.38, 1, 0, "#8a6447", { sitting: true });
+        return;
+    }
+    // falling goes from 30 to 0, so the cub starts high and lands
+    const drop = (cub.falling / 30) * (cub.falling / 30) * 70;
+    drawBear(cub.x, cub.y - drop, 0.45, cub.facing, cub.walk, "#8a6447", {});
+}
+
+/**
+ * Draws the swipe as a white arc in front of the bear, fading out
+ */
+function drawSwipe() {
+    if (bear.swipeTimer < 8) {
+        return;
+    }
+    const size = 1 + bear.fat / 100 * 0.4;
+    push();
+    noFill();
+    stroke(255, 248, 225, map(bear.swipeTimer, 8, 18, 0, 255));
+    strokeWeight(8);
+    if (bear.facing === 1) {
+        arc(bear.x + 30 * size, bear.y - 30 * size, 90 * size, 90 * size, -HALF_PI, HALF_PI);
+    }
+    else {
+        arc(bear.x - 30 * size, bear.y - 30 * size, 90 * size, 90 * size, HALF_PI, PI + HALF_PI);
+    }
+    pop();
+}
+
+/**
+ * The title screen, over the forest
+ */
+function drawTitle() {
+    push();
+    noStroke();
+    fill(15, 10, 5, 140);
+    rect(0, 0, width, height);
+    textAlign(CENTER, CENTER);
+    fill(240, 180, 60);
+    textSize(17);
+    text("a bear's last autumn", width / 2, height / 2 - 80);
+    fill(243, 230, 211);
+    textStyle(BOLD);
+    textSize(66);
+    text("Before Winter", width / 2, height / 2 - 30);
+    textStyle(NORMAL);
+    fill(205, 190, 168);
+    textSize(18);
+    text("Get fat. Find your cubs. Don't poke the bees.", width / 2, height / 2 + 25);
+    // Pulses in and out
+    fill(243, 230, 211, 150 + sin(frameCount * 0.08) * 100);
+    text("click, then press any key", width / 2, height / 2 + 85);
+    pop();
+}
+
+/**
+ * The screen you see when you run out of health
+ */
+function drawDead() {
+    push();
+    noStroke();
+    fill(10, 6, 4, 170);
+    rect(0, 0, width, height);
+    textAlign(CENTER, CENTER);
+    fill(243, 230, 211);
+    textStyle(BOLD);
+    textSize(38);
+    text("Too thin for this forest.", width / 2, height / 2 - 20);
+    textStyle(NORMAL);
+    fill(205, 190, 168);
+    textSize(18);
+    text("Press R to get back up", width / 2, height / 2 + 28);
+    pop();
+}
+
+/**
+ * Draws the floating words with a little shadow behind them
+ */
+function drawFloatingTexts() {
+    push();
+    textAlign(CENTER, CENTER);
+    textSize(20);
+    textStyle(BOLD);
+    for (let i = 0; i < floatingTexts.length; i++) {
+        const words = floatingTexts[i];
+        // Fades out in the last 25 frames
+        const fade = min(words.timer / 25, 1) * 255;
+        fill(0, 0, 0, fade * 0.5);
+        text(words.words, words.x + 2, words.y + 2);
+        const c = color(words.colour);
+        c.setAlpha(fade);
+        fill(c);
+        text(words.words, words.x, words.y);
+    }
+    pop();
+}
+
+/**
+ * Draws the fat bar and the berry count in the corner of the screen
+ * (not in the world, so it stays put when the camera moves)
+ */
+function drawHud() {
+    push();
+    noStroke();
+    fill(22, 16, 11, 200);
+    rect(14, height - 82, 240, 68, 12);
+    drawBar("Health", bear.health / bear.maxHealth, round(bear.health) + "/" + bear.maxHealth, "#e0533d", height - 58);
+    drawBar("Fat", bear.fat / 100, berriesEaten + " berries", "#f0b43c", height - 28);
+
+    // How many cubs you've found
+    fill(22, 16, 11, 200);
+    rect(width - 134, height - 52, 120, 38, 12);
+    fill(243, 230, 211);
+    textSize(15);
+    textAlign(CENTER, CENTER);
+    text("Cubs: " + cubsFound + "/3", width - 74, height - 33);
+
+    // Controls in the top corner
+    fill(243, 230, 211, 150);
+    textSize(13);
+    textAlign(RIGHT, TOP);
+    text("WASD move  ·  SPACE swipe  ·  R roar", width - 14, 14);
+    pop();
+}
+
+/**
+ * Draws one bar with a label on the left and a number on the right
+ */
+function drawBar(label, amount, valueText, colour, y) {
+    fill(0, 0, 0, 150);
+    rect(28, y, 212, 13, 7);
+    fill(colour);
+    rect(28, y, 212 * constrain(amount, 0, 1), 13, 7);
+    fill(243, 230, 211);
+    textSize(12);
+    textAlign(LEFT, BOTTOM);
+    text(label, 28, y - 2);
+    textAlign(RIGHT, BOTTOM);
+    text(valueText, 240, y - 2);
+}
+
+/**
+ * Draws any bear. Every bear in the game will use this, just with
+ * different sizes, colours and options.
+ * options can have: breathing, sitting, sleeping,
+ * flash (a colour to flash over him), fade (1 is solid, 0 is invisible)
+ */
+function drawBear(x, y, size, facing, walk, fur, options) {
+    // How see-through he is (255 is solid)
+    let alpha = 255;
+    if (options.fade !== undefined) {
+        alpha = options.fade * 255;
+    }
+
+    const furColour = color(fur);
+    const dark = lerpColor(furColour, color(0), 0.3);
+    const light = lerpColor(furColour, color(255, 235, 200), 0.22);
+    furColour.setAlpha(alpha);
+    dark.setAlpha(alpha);
+    light.setAlpha(alpha);
+
+    // Legs swing back and forth while walking
+    let legSwing = sin(walk) * 7;
+    if (options.sitting) {
+        legSwing = 0;
+    }
+    // Breathing Bear: when he stands still his body slowly grows and shrinks
+    let breath = 0;
+    if (options.breathing) {
+        breath = sin(frameCount * 0.05) * 2;
+    }
+
+    push();
+    translate(x, y);
+    noStroke();
+    // Shadow
+    fill(0, 0, 0, alpha * 0.22);
+    ellipse(0, 2, 80 * size, 20 * size);
+    // Flip the bear to face the right way
+    scale(facing * size, size);
+
+    if (!options.sitting) {
+        // Back legs
+        fill(dark);
+        rect(-26 - legSwing, -14, 13, 16, 5);
+        rect(14 + legSwing, -14, 13, 16, 5);
+    }
+    // Body with a lighter edge on top, so it looks lit from above
+    fill(furColour);
+    ellipse(0, -26, 70 + breath, 44 + breath);
+    fill(light);
+    ellipse(-6, -40 - breath / 2, 46, 12);
+    if (!options.sitting) {
+        // Front legs
+        fill(furColour);
+        rect(-30 + legSwing, -16, 14, 18, 6);
+        rect(12 - legSwing, -16, 14, 18, 6);
+    }
+
+    // Ears
+    fill(furColour);
+    circle(16, -54, 13);
+    circle(32, -55, 13);
+    fill(dark);
+    circle(16, -54, 6);
+    circle(32, -55, 6);
+    // Head
+    fill(furColour);
+    ellipse(26, -40, 36, 32);
+    // Snout and nose
+    fill(201, 162, 122, alpha);
+    ellipse(41, -35, 18, 13);
+    fill(20, 14, 10, alpha);
+    ellipse(48, -38, 7, 5);
+    // Eye: a line if sleeping, a dot with a shine if awake
+    if (options.sleeping) {
+        stroke(20, 14, 10, alpha);
+        strokeWeight(2);
+        line(29, -44, 35, -44);
+    }
+    else {
+        fill(20, 14, 10, alpha);
+        circle(32, -45, 5);
+        fill(255, alpha);
+        circle(33, -46, 1.6);
+    }
+
+    // Flash a colour over his body and head
+    if (options.flash !== undefined) {
+        noStroke();
+        fill(options.flash);
+        ellipse(0, -26, 70, 44);
+        ellipse(26, -40, 36, 32);
+    }
+    pop();
+}
