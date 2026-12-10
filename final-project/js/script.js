@@ -2250,10 +2250,13 @@ function drawFriendsEnding() {
     }
     pop();
 
-    // The Old Bear and you, sitting side by side
+    // The Old Bear and you, sitting side by side. Everyone falls asleep
+    // once the Old Bear has said his piece.
+    const end = 100 + bears.length * 110;
+    const allAsleep = time > end + 260;
     const size = 1.1 + bear.fat / 100 * 0.4;
-    drawBear(320, 400, 1.9, 1, 0, "#4b3d33", { sitting: true, sleeping: time > 300 });
-    drawBear(450, 410, size, -1, 0, bear.fur, { sitting: true, sleeping: time > 1800 });
+    drawBear(320, 400, 1.9, 1, 0, "#4b3d33", { sitting: true, sleeping: allAsleep });
+    drawBear(450, 410, size, -1, 0, bear.fur, { sitting: true, sleeping: allAsleep });
 
     // Everyone walks in from the right, one every 110 frames
     let spot = 0;
@@ -2270,16 +2273,19 @@ function drawFriendsEnding() {
         const target = caveSpots[spot];
         spot += 1;
         if (arrival > 0) {
-            drawArrivingBear(bears[i], target, arrival, time);
+            drawArrivingBear(bears[i], target, arrival, allAsleep);
         }
     }
 
     drawNameCard(time, bears);
 
-    const end = 100 + bears.length * 110;
-    drawEndingText("maybe it was the friends", 30, 270, 95, time - end - 30);
-    drawEndingText("we made along the way.", 30, 270, 135, time - end - 90);
-    drawEndingText("thanks for the semester  ·  press R to play again", 15, width / 2, height - 24, time - end - 200);
+    // Once everyone's in, the Old Bear says one last thing before he sleeps
+    if (time > end + 20 && time < end + 260) {
+        drawOldBearWords("Fat gets you through the winter.", "Friends get you to spring.");
+    }
+    drawEndingText("maybe it was the friends", 30, 270, 95, time - end - 280);
+    drawEndingText("we made along the way.", 30, 270, 135, time - end - 340);
+    drawEndingText("thanks for the semester  ·  press R to play again", 15, width / 2, height - 24, time - end - 450);
     if (time < end) {
         push();
         fill(205, 190, 168, 120);
@@ -2298,10 +2304,29 @@ function drawFriendsEnding() {
 }
 
 /**
- * Draws one bear walking in from the right to its spot, then sitting
- * down. They all fall asleep near the end.
+ * The Old Bear's last words, in a speech box with his name on it
  */
-function drawArrivingBear(castBear, target, arrival, time) {
+function drawOldBearWords(firstLine, secondLine) {
+    push();
+    noStroke();
+    fill(22, 16, 11, 220);
+    rect(width / 2 - 250, height - 120, 500, 92, 12);
+    textAlign(CENTER, CENTER);
+    fill(240, 180, 60);
+    textSize(13);
+    text("The Old Bear", width / 2, height - 104);
+    fill(243, 230, 211);
+    textSize(21);
+    text(firstLine, width / 2, height - 78);
+    text(secondLine, width / 2, height - 50);
+    pop();
+}
+
+/**
+ * Draws one bear walking in from the right to its spot, then sitting
+ * down. They all fall asleep at the end.
+ */
+function drawArrivingBear(castBear, target, arrival, allAsleep) {
     // walked goes from 0 to 1 over 90 frames
     const walked = constrain(arrival / 90, 0, 1);
     const x = lerp(width + 60, target[0], walked);
@@ -2310,7 +2335,7 @@ function drawArrivingBear(castBear, target, arrival, time) {
     if (x > 400) {
         facing = -1;
     }
-    drawBear(x, target[1], 0.8, facing, arrival * 0.25, castBear.fur, { sitting: walked === 1, sleeping: time > 1800 });
+    drawBear(x, target[1], 0.8, facing, arrival * 0.25, castBear.fur, { sitting: walked === 1, sleeping: allAsleep });
 }
 
 /**
